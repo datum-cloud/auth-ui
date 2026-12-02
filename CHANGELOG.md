@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- New sessions now carry the reCAPTCHA v3 score as `recaptcha/score` session metadata, which
+  auth-provider-zitadel passes to the fraud service. Email/passkey sign-up stores the score it
+  verified on the new user and moves it into the session on the link click or code entry. The
+  Google/GitHub buttons on `/signup` and `/login` are now scored too (actions `signup_idp` and
+  `login_idp`), observe-only: the score never blocks or changes the redirect, and it crosses the
+  IdP round trip in a signed parameter that expires after 30 minutes.
+
 ### Changed
 - The two pods now run on different nodes and prefer different zones. Previously both
   could share one node, so a single node failure took the sign-in page down.
@@ -15,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the portal.
 
 ### Fixed
+- Email and passkey sign-up dropped the MaxMind device-tracking token, so those sessions reached
+  the fraud service without it. The token is now stored on the new user at sign-up and attached
+  to the session as `maxmind/tracking-token`.
 - Signing in with an external identity provider (e.g. GitHub) stored the provider's
   own username in the session instead of the Datum login name, so "Add passkey"
   redirected to the login screen and the account picker showed a live session as

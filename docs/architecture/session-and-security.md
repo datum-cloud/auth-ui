@@ -91,6 +91,18 @@ MaxMind `device.js` on the signup screens is separate and intentional; see [Frau
 
 `app/modules/fraud/maxmind-tracker.tsx` loads MaxMind's `device.js` on the signup screens and mirrors the resulting minFraud device-tracking token so it can travel with the signup. It is gated on `MAXMIND_ACCOUNT_ID`; with the variable unset the tracker is a true no-op: no script loaded, no token captured.
 
+Two signals reach the fraud service, both as **Zitadel session metadata** on the new user's session. auth-provider-zitadel allowlists these exact keys and copies them to the milo Session:
+
+| Session metadata key     | milo Session annotation                   | Value                                                                                                                                                            |
+| ------------------------ | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxmind/tracking-token` | `iam.miloapis.com/maxmind-tracking-token` | The MaxMind device-tracking token from the browser.                                                                                                              |
+| `recaptcha/score`        | `iam.miloapis.com/recaptcha-score`        | The reCAPTCHA v3 score Google returned for a valid token (`"0.9"`); `"0"` for an invalid token; absent when reCAPTCHA is unconfigured or Google was unreachable. |
+
+The keys are constants in `app/resources/signup/signup.service.ts` (`MAXMIND_TRACKING_TOKEN_METADATA_KEY`, `RECAPTCHA_SCORE_METADATA_KEY`); renaming either silently drops it downstream. The score is always one this server verified (`recaptchaMetadataScore` in `app/server/infra/recaptcha.server.ts`), never a value from the browser. Session metadata can only be set at `CreateSession`, so each flow carries the signals to the point where the session is created:
+
+- **Google / GitHub** (`/signup` and `/login` IdP buttons). The button mints a token at submit (actions `signup_idp`, `login_idp`) and the start action scores it with `recaptchaObserve`. That is **observe-only**: the IdP branch is not gated, the actions are not score-enforced, and a missing token, a low score or a Google outage never changes the redirect. The score rides the IdP success URL signed with its issue time (`app/resources/sso/signed-recaptcha-score.ts`, purpose `sso.recaptchaScore`); the callback drops it unless the signature verifies and it is under 30 minutes old, logging `idp_recaptcha_score` failures. The tracking token rides the same URL. Both are written on auto-create, sign-in and link.
+- **Email / passkey** (`/signup`, `/signup/method`). The identifier POST verifies the score (action `signup`) but the session is only created on the link click or code entry. After `register` succeeds, the token and score are stored as Zitadel **user** metadata (`signup/maxmind-tracking-token`, `signup/recaptcha-score`). `completeEmailLinkSignup` reads them back after the code is proven and writes them into the session as `maxmind/tracking-token` and `recaptcha/score`. Neither travels in the emailed link. A failed write or read is logged (`signup_signals_stored`, `signup_signals_loaded`) and never fails sign-up or sign-in. An address that already has an account gets nothing written.
+
 This is **Datum-specific**. Fraud screening happens downstream, against the provisioned User resource (see [User Provisioning](./user-provisioning.md)); an external deployment would drop this module or swap in its own signal.
 
 ## Error Scrubbing
