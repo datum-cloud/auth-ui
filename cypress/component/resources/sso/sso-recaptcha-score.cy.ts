@@ -78,6 +78,19 @@ describe('processIdpCallback — signed reCAPTCHA score', () => {
     );
   });
 
+  it('drops a malformed score without failing the sign-in', () => {
+    autoCreate({
+      url: CB(
+        `id=intent-1&token=tok-1&recaptchaScore=${'9'.repeat(200)}&recaptchaScoreAt=x&recaptchaScoreSig=${'a'.repeat(300)}`
+      ),
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      expect(v.response?.location ?? '').to.not.include('/error');
+      expect(sessionMetadata(v)).to.equal(undefined);
+      expect(scoreAudit(v)?.reason).to.equal('malformed');
+    });
+  });
+
   it('drops a score older than 30 minutes', () => {
     autoCreate({
       url: CB('id=intent-1&token=tok-1'),

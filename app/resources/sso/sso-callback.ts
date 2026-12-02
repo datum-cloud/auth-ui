@@ -72,11 +72,12 @@ export const CallbackQuery = z.object({
   // round-trip (see idp-return-urls.ts) so it can be attached to the resulting session's metadata.
   deviceTrackingToken: z.string().optional(),
   // reCAPTCHA score from the IdP button, with its issue time and a detached HMAC over both
-  // (signed-recaptcha-score.ts). Only ever used once readRecaptchaScore accepts it; the caps are
-  // slack, not a check. Over-long values fail the parse like any other bad param.
-  recaptchaScore: z.string().max(32).optional(),
-  recaptchaScoreAt: z.string().max(32).optional(),
-  recaptchaScoreSig: z.string().max(128).optional(),
+  // (signed-recaptcha-score.ts). Only ever used once readRecaptchaScore accepts it. Deliberately
+  // uncapped HERE: a bad value must cost the score, never fail the parse (and with it the whole
+  // sign-in); readRecaptchaScore bounds the shape of everything it accepts.
+  recaptchaScore: z.string().optional(),
+  recaptchaScoreAt: z.string().optional(),
+  recaptchaScoreSig: z.string().optional(),
 });
 
 /**
