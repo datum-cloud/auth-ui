@@ -130,6 +130,72 @@ describe('signup/method — the reCAPTCHA token actually reaches the submitted r
     });
   });
 
+  it('waits for a script that finishes loading after the click, instead of sending no token', () => {
+    stubRecaptchaScriptRequest();
+    const submitted: FormData[] = [];
+    const execute = cy.stub().resolves('tok-late-script');
+    mountMethod(loaderData({ recaptchaSiteKey: SITE_KEY }), (form) => submitted.push(form));
+    cy.contains('john.doe@example.com', { timeout: 6000 });
+    cy.window().then((win) => {
+      delete win.grecaptcha;
+    });
+    cy.contains('button', 'Use a passkey').click();
+    // The script "loads" after the click: the minter must still pick it up.
+    cy.window().then((win) => {
+      win.setTimeout(() => {
+        win.grecaptcha = { execute };
+      }, 500);
+    });
+    cy.wrap(submitted, { timeout: 6000 }).should('have.length', 1);
+    cy.then(() => {
+      expect(submitted[0].get('recaptchaToken')).to.equal('tok-late-script');
+      expect(execute.callCount).to.equal(1);
+    });
+  });
+
+  it('mints only once grecaptcha.ready() has fired', () => {
+    stubRecaptchaScriptRequest();
+    const submitted: FormData[] = [];
+    let isReady = false;
+    const execute = cy
+      .stub()
+      .callsFake(() =>
+        isReady ? Promise.resolve('tok-after-ready') : Promise.reject(new Error('not ready'))
+      );
+    const ready = (callback: () => void) => {
+      setTimeout(() => {
+        isReady = true;
+        callback();
+      }, 300);
+    };
+    mountMethod(loaderData({ recaptchaSiteKey: SITE_KEY }), (form) => submitted.push(form));
+    cy.window().then((win) => {
+      win.grecaptcha = { execute, ready };
+    });
+    cy.contains('john.doe@example.com', { timeout: 6000 });
+    cy.contains('button', 'Use a passkey').click();
+    cy.wrap(submitted, { timeout: 6000 }).should('have.length', 1);
+    cy.then(() => {
+      expect(submitted[0].get('recaptchaToken')).to.equal('tok-after-ready');
+    });
+  });
+
+  it('still submits, with no token, when the script never loads within the budget', () => {
+    stubRecaptchaScriptRequest();
+    const submitted: FormData[] = [];
+    mountMethod(loaderData({ recaptchaSiteKey: SITE_KEY }), (form) => submitted.push(form));
+    cy.contains('john.doe@example.com', { timeout: 6000 });
+    cy.window().then((win) => {
+      delete win.grecaptcha;
+    });
+    cy.contains('button', 'Use a passkey').click();
+    cy.wrap(submitted, { timeout: 8000 }).should('have.length', 1);
+    cy.then(() => {
+      expect(submitted[0].get('recaptchaToken')).to.equal('');
+      expect(submitted[0].get('intent')).to.equal('passkey');
+    });
+  });
+
   it('stays entirely inert when unconfigured: no field is rendered, grecaptcha is never touched, and no field is sent', () => {
     const submitted: FormData[] = [];
     const execute = cy.stub();

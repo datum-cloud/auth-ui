@@ -29,6 +29,8 @@ declare global {
     /** reCAPTCHA v3's client script, loaded on demand. */
     grecaptcha?: {
       execute: (siteKey: string, options: { action: string }) => Promise<string>;
+      /** Runs the callback once the library can mint. Calling execute() earlier can fail. */
+      ready?: (callback: () => void) => void;
     };
   }
 }
