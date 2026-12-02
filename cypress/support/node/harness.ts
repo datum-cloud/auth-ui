@@ -180,7 +180,15 @@ import { loader as verifyIndexLoader, action as verifyIndexAction } from '@/rout
 import { providerForRequest } from '@/server/composition';
 import { getCsrfToken, loaderCsrf, assertCsrf, assertCsrfWith } from '@/server/csrf';
 import { _envSchema, env } from '@/server/infra/env.server';
-import { recaptchaRejects, scoreBand, verifyRecaptcha } from '@/server/infra/recaptcha.server';
+import {
+  recaptchaGate,
+  recaptchaMetadataScore,
+  recaptchaObserve,
+  recaptchaRejects,
+  scoreBand,
+  verifyRecaptcha,
+  type RecaptchaVerdict,
+} from '@/server/infra/recaptcha.server';
 import { sendRecoveryMail } from '@/server/infra/recovery-mail.server';
 import { sendVerificationMail } from '@/server/infra/verification-mail.server';
 import {
@@ -3246,6 +3254,30 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
       case 'recaptchaRejects': {
         const input = s.recaptchaInput ?? { token: '', expectedAction: 'signup' };
         outcome = { rejected: await recaptchaRejects(input.token, input.expectedAction) };
+        break;
+      }
+
+      case 'recaptchaGate': {
+        const input = s.recaptchaInput ?? { token: '', expectedAction: 'signup' };
+        const gate = await recaptchaGate(input.token, input.expectedAction);
+        // null, not undefined: the verdict crosses a JSON boundary back to the spec.
+        outcome = { rejected: gate.rejected, metadataScore: gate.metadataScore ?? null };
+        break;
+      }
+
+      case 'recaptchaObserve': {
+        const input = s.recaptchaInput ?? { token: '', expectedAction: 'signup_idp' };
+        const metadataScore = await recaptchaObserve(input.token, input.expectedAction);
+        outcome = { metadataScore: metadataScore ?? null };
+        break;
+      }
+
+      case 'recaptchaMetadataScore': {
+        outcome = {
+          scores: (s.recaptchaVerdicts ?? []).map(
+            (v) => recaptchaMetadataScore(v as RecaptchaVerdict) ?? null
+          ),
+        };
         break;
       }
 

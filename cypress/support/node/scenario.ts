@@ -323,6 +323,12 @@ export type ServiceFn =
   | 'recaptchaScoreBand'
   // Drives the real recaptchaRejects gate with `recaptchaInput`; outcome.rejected is its answer.
   | 'recaptchaRejects'
+  // Drives the real recaptchaGate with `recaptchaInput`; outcome is { rejected, metadataScore }.
+  | 'recaptchaGate'
+  // Drives the real observe-only recaptchaObserve; outcome is { metadataScore }.
+  | 'recaptchaObserve'
+  // Maps each of `recaptchaVerdicts` through the real recaptchaMetadataScore.
+  | 'recaptchaMetadataScore'
   // ── routes/login handlers (batch 13b) ────────────────────────────────────────
   // Login route loaders/actions are node-bound: they read a signed `sessions` cookie off a real
   // Request (Cookie header blocked by Fetch spec in the browser), and some need the signed
@@ -923,6 +929,13 @@ export interface Scenario {
   recaptchaInput?: { token: string; expectedAction: string };
   /** Scores fed to the real scoreBand (fn: 'recaptchaScoreBand'); outcome.bands is in order. */
   recaptchaScores?: Array<number | null>;
+  /** Verdicts fed to the real recaptchaMetadataScore (fn: 'recaptchaMetadataScore');
+   *  outcome.scores is in order, with `null` standing in for undefined (JSON has no undefined). */
+  recaptchaVerdicts?: Array<{
+    outcome: 'valid' | 'invalid' | 'unavailable';
+    score: number | null;
+    reason: string;
+  }>;
   /** Stubs `globalThis.fetch` for this scenario's siteverify call. `{ reject: true }` simulates
    *  Google unreachable; `{ body }` simulates a response. Omitted for the not-configured case.
    *  The harness records the request as `outcome.request`, never the secret's value. */
