@@ -198,7 +198,7 @@ describe('signup reCAPTCHA gate', () => {
     });
   });
 
-  it('intent=idp reaches startIdpIntent and redirects — exempt from the gate even when it is configured', () => {
+  it('intent=idp reaches startIdpIntent and redirects — never gated, even when it is configured', () => {
     callService({
       fn: 'signupIndexAction',
       env: RECAPTCHA_ENV,
@@ -209,8 +209,8 @@ describe('signup reCAPTCHA gate', () => {
       recordCalls: ['startIdpIntent'],
       request: {
         url: URL,
-        // No recaptchaToken — exactly what IdpButtonList actually sends (see
-        // idp-button-list.tsx: intent + idpId + optional deviceTrackingToken, nothing else).
+        // No recaptchaToken — what IdpButtonList sends when the mint failed or the page predates
+        // the IdP score (intent + idpId + optional deviceTrackingToken, nothing else).
         form: { intent: 'idp', idpId: 'idp-g' },
         csrf: true,
       },
@@ -225,9 +225,85 @@ describe('signup reCAPTCHA gate', () => {
       expect(v.response?.status).to.equal(302);
       expect(v.response?.location ?? '').to.include('idp=idp-g');
 
-      // Never scored at all — the exemption skips the gate outright, it does not merely pass it.
-      const scored = v.audit?.find((a) => a.event === 'signup_recaptcha_scored');
-      expect(scored, 'intent=idp never reaches verifyRecaptcha').to.be.undefined;
+      // Scored observe-only under its own action — the missing token is recorded as invalid
+      // ("0" for the fraud service) — but it never decided anything.
+      const scored = scoredEvent(v);
+      expect(scored?.action).to.equal('signup_idp');
+      expect(scored?.verdict).to.equal('invalid');
+      expect(scored?.reason).to.equal('no-token');
+      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
+      expect(new globalThis.URL(urls.success).searchParams.get('recaptchaScore')).to.equal('0');
+    });
+  });
+
+  it('intent=idp never rejects: a wrong-action token, a low score under enforcement, or a Google outage all redirect', () => {
+    const idp = (over: Record<string, unknown>) =>
+      callService({
+        fn: 'signupIndexAction',
+        env: { ...RECAPTCHA_ENV, RECAPTCHA_MIN_SCORE: '0.5', RECAPTCHA_ENFORCE_SCORE: 'true' },
+        recordCalls: ['startIdpIntent'],
+        request: {
+          url: URL,
+          form: { intent: 'idp', idpId: 'idp-g', recaptchaToken: 'tok' },
+          csrf: true,
+        },
+        ...over,
+      });
+
+    idp({ recaptchaFetch: { body: ok({ action: 'signup' }) } }).then((v) => {
+      expect(v.response?.status, 'action-mismatch still redirects').to.equal(302);
+      expect(v.calls?.startIdpIntent ?? []).to.have.length(1);
+    });
+    idp({ recaptchaFetch: { body: ok({ action: 'signup_idp', score: 0.1 }) } }).then((v) => {
+      expect(v.response?.status, 'a low score still redirects').to.equal(302);
+      expect(scoredEvent(v)?.decision, 'signup_idp is never score-enforced').to.equal('pass');
+    });
+    idp({ recaptchaFetch: { reject: true } }).then((v) => {
+      expect(v.response?.status, 'a Google outage still redirects').to.equal(302);
+      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
+      // No verdict, no score: the key is left out rather than written as "0".
+      expect(new globalThis.URL(urls.success).searchParams.has('recaptchaScore')).to.equal(false);
+    });
+  });
+
+  it('intent=idp records a valid score and carries it, signed, on the IdP success URL', () => {
+    callService({
+      fn: 'signupIndexAction',
+      env: RECAPTCHA_ENV,
+      recaptchaFetch: { body: ok({ action: 'signup_idp', score: 0.9 }) },
+      recordCalls: ['startIdpIntent'],
+      request: {
+        url: URL,
+        form: { intent: 'idp', idpId: 'idp-g', recaptchaToken: 'minted-for-signup-idp' },
+        csrf: true,
+      },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      const scored = scoredEvent(v);
+      expect(scored?.action).to.equal('signup_idp');
+      expect(scored?.verdict).to.equal('valid');
+      expect(scored?.score).to.equal(0.9);
+      expect(scored?.band).to.equal('gte07');
+
+      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string; failure: string };
+      const success = new globalThis.URL(urls.success).searchParams;
+      expect(success.get('recaptchaScore')).to.equal('0.9');
+      expect(success.get('recaptchaScoreAt')).to.match(/^\d+$/);
+      expect(success.get('recaptchaScoreSig')).to.be.a('string').and.not.be.empty;
+      expect(urls.failure, 'success-path only').to.not.include('recaptchaScore');
+    });
+  });
+
+  it('intent=idp adds nothing when reCAPTCHA is unconfigured', () => {
+    callService({
+      fn: 'signupIndexAction',
+      recordCalls: ['startIdpIntent'],
+      request: { url: URL, form: { intent: 'idp', idpId: 'idp-g' }, csrf: true },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      expect(scoredEvent(v)).to.equal(undefined);
+      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
+      expect(urls.success).to.not.include('recaptchaScore');
     });
   });
 

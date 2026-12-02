@@ -14,6 +14,7 @@
 // APP_BASENAME is defined once in resources/shared; re-exported here for back-compat
 // (the sso barrel and this module's URL builder both consume it).
 import { APP_BASENAME } from '@/resources/shared/app-basename';
+import { signRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
 import { signParam } from '@/server/signed-param';
 
 export { APP_BASENAME };
@@ -49,6 +50,12 @@ export interface IdpReturnOpts {
    * round-trip so it can be attached to the resulting session's metadata.
    */
   deviceTrackingToken?: string;
+  /**
+   * reCAPTCHA score the start action verified for the IdP button (recaptchaObserve). Rides on
+   * the success URL SIGNED with its issue time (signed-recaptcha-score.ts) so the callback can
+   * write it into the new session's `recaptcha/score` metadata without trusting the URL.
+   */
+  recaptchaScore?: string;
 }
 
 /**
@@ -82,12 +89,17 @@ export function idpReturnUrls(
     query.set('policyOrgSig', signParam(POLICY_ORG_PURPOSE, opts.policyOrg));
   }
   if (opts?.deviceTrackingToken) query.set('deviceTrackingToken', opts.deviceTrackingToken);
+  if (opts?.recaptchaScore) {
+    for (const [key, value] of Object.entries(signRecaptchaScore(opts.recaptchaScore))) {
+      query.set(key, value);
+    }
+  }
   const qs = query.toString();
   // The failure URL MUST carry requestId/organization too — the IdP broker redirects here
   // DIRECTLY on a failed round-trip, and sso/provider/error.tsx needs them to route "Back to
   // sign in" back into the live ceremony instead of dropping it (regression: dead-end on IdP
   // failure). Only requestId/organization are relevant here (link/deviceTrackingToken are
-  // success-path-only concerns).
+  // success-path-only concerns, and so is the reCAPTCHA score).
   const failureQuery = new URLSearchParams();
   if (opts?.requestId) failureQuery.set('requestId', opts.requestId);
   if (opts?.organization) failureQuery.set('organization', opts.organization);

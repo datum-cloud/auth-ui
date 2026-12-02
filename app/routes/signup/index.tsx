@@ -27,7 +27,7 @@ import { loaderCsrf, assertCsrf } from '@/server/csrf';
 import { requireEmailVerification } from '@/server/env';
 import { trustedAppOrigin } from '@/server/infra/app-origin.server';
 import { env } from '@/server/infra/env.server';
-import { recaptchaGate } from '@/server/infra/recaptcha.server';
+import { recaptchaGate, recaptchaObserve } from '@/server/infra/recaptcha.server';
 import { waitUntilDeadline } from '@/server/timing';
 import { actionError } from '@/utils/errors/auth-error';
 import { Button } from '@datum-cloud/datum-ui/button';
@@ -123,10 +123,19 @@ export async function action({ request }: ActionFunctionArgs) {
   // IdP branch — EXEMPT from the reCAPTCHA gate below, deliberately. It creates nothing, only
   // redirects; the account is created at GET /id/sso/:provider/callback, behind a real OAuth
   // round-trip a bot cannot forge. Pinned by recaptcha-gate.cy.ts.
+  //
+  // The button's token is still SCORED (observe-only, action signup_idp) so the fraud service
+  // sees it: the score rides the round trip signed and lands in the new session's metadata.
+  // recaptchaObserve never rejects and never throws — a missing or invalid token, a low score or
+  // a Google outage changes nothing about this redirect.
   if (form.get('intent') === 'idp') {
     const parsed = loginIdpSchema.safeParse(Object.fromEntries(form));
     if (!parsed.success) return data({ error: 'INVALID_INPUT' as const }, { status: 400 });
     const { idpId, requestId, organization, deviceTrackingToken } = parsed.data;
+    const recaptchaScore = await recaptchaObserve(
+      String(form.get('recaptchaToken') ?? ''),
+      'signup_idp'
+    );
     try {
       const result = await startIdpIntent(provider, {
         idpId,
@@ -134,6 +143,7 @@ export async function action({ request }: ActionFunctionArgs) {
         requestId,
         organization,
         deviceTrackingToken,
+        recaptchaScore,
       });
       // The pure decider maps the service result onto the Decision union.
       const decision = decideSignupIdpIntent(result);
@@ -526,6 +536,9 @@ export default function Signup() {
                 requestId={requestId}
                 organization={organization}
                 submittingIdpId={submittingIdpId}
+                mintRecaptchaToken={
+                  recaptchaSiteKey ? () => mintRecaptchaToken('signup_idp') : undefined
+                }
               />
             ) : null}
 

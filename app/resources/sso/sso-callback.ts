@@ -20,7 +20,7 @@ import type { IdpIntentResult } from '@/modules/auth/types';
 import { authorizeHandbackTarget, ssoErrorRedirect } from '@/resources/shared/next-step-params';
 import { resolveOrg } from '@/resources/shared/resolve-org';
 import { registerAndLinkIdp } from '@/resources/signup';
-import { MAXMIND_TRACKING_TOKEN_METADATA_KEY } from '@/resources/signup/signup.service';
+import { fraudSessionMetadata } from '@/resources/signup/signup.service';
 import { deriveIdpProfileName } from '@/resources/sso/derive-idp-name';
 import {
   isAllowlistedIdpEmail,
@@ -29,6 +29,7 @@ import {
 import { decideIdpCallback } from '@/resources/sso/idp-callback';
 import { POLICY_ORG_PURPOSE } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent, requestScopedProviderReads } from '@/resources/sso/idp-session';
+import { readRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
 import type { SsoOutcome } from '@/resources/sso/sso-outcome';
 import { env } from '@/server/infra/env.server';
 import { logAuthEvent } from '@/server/observability';
@@ -70,6 +71,12 @@ export const CallbackQuery = z.object({
   // MaxMind device-fingerprint token captured client-side and threaded through the OAuth
   // round-trip (see idp-return-urls.ts) so it can be attached to the resulting session's metadata.
   deviceTrackingToken: z.string().optional(),
+  // reCAPTCHA score from the IdP button, with its issue time and a detached HMAC over both
+  // (signed-recaptcha-score.ts). Only ever used once readRecaptchaScore accepts it; the caps are
+  // slack, not a check. Over-long values fail the parse like any other bad param.
+  recaptchaScore: z.string().max(32).optional(),
+  recaptchaScoreAt: z.string().max(32).optional(),
+  recaptchaScoreSig: z.string().max(128).optional(),
 });
 
 /**
@@ -113,8 +120,32 @@ export async function processIdpCallback(
     };
   }
 
-  const { id, token, link, requestId, organization, policyOrg, policyOrgSig, deviceTrackingToken } =
-    parsed.data;
+  const {
+    id,
+    token,
+    link,
+    requestId,
+    organization,
+    policyOrg,
+    policyOrgSig,
+    deviceTrackingToken,
+    recaptchaScore: rawRecaptchaScore,
+    recaptchaScoreAt,
+    recaptchaScoreSig,
+  } = parsed.data;
+
+  // AUTHENTICATE the reCAPTCHA score the start action verified. Unsigned, mis-signed, malformed
+  // or stale values are dropped: the session then simply carries no `recaptcha/score`. Never
+  // fails the sign-in — this is a fraud signal, not a gate.
+  const scoreVerdict = readRecaptchaScore({
+    score: rawRecaptchaScore,
+    issuedAt: recaptchaScoreAt,
+    signature: recaptchaScoreSig,
+  });
+  const recaptchaScore = scoreVerdict.ok ? scoreVerdict.score : undefined;
+  if (!scoreVerdict.ok && scoreVerdict.reason !== 'absent') {
+    logAuthEvent('idp_recaptcha_score', 'failure', { reason: scoreVerdict.reason, requestId });
+  }
 
   // AUTHENTICATE the policy org before it is allowed to influence anything. An unsigned or
   // mis-signed value is treated as absent — the callback falls back to `organization`, i.e. to
@@ -338,6 +369,7 @@ export async function processIdpCallback(
           fallbackLoginName: intent.information.idpUserName,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
+          recaptchaScore,
         }));
       } catch (err) {
         if (err instanceof ProviderError) {
@@ -399,9 +431,7 @@ export async function processIdpCallback(
           }
         }
 
-        const metadata = deviceTrackingToken
-          ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: deviceTrackingToken }
-          : undefined;
+        const metadata = fraudSessionMetadata({ deviceTrackingToken, recaptchaScore });
         const session = await provider.createSession(
           { idpIntent: { idpIntentId: id, idpIntentToken: token } },
           {
@@ -520,6 +550,7 @@ export async function processIdpCallback(
           emailVerified: intent.draft?.emailVerified ?? false,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
+          recaptchaScore,
         });
         // Audit the created account (no email — PII guard). viaDomainAllowlist/aliased are the
         // TEMPORARY ADR 007 fields; they read false everywhere the flag is unset.

@@ -30,9 +30,7 @@ const userMetadata = (v: Verdict) =>
 const sessionMetadata = (v: Verdict) =>
   (
     (v.inspect as Record<string, unknown> | undefined)?.lastCreateSessionOpts as
-      | { metadata?: Record<string, string> }
-      | null
-      | undefined
+      { metadata?: Record<string, string> } | null | undefined
   )?.metadata;
 
 describe('registerEmailLinkSignup — stores the fraud signals on the new user', () => {

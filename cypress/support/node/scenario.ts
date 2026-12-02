@@ -159,6 +159,14 @@ export interface RequestSpec {
    * legitimate start and pasted next to a different org — rather than a random digest.
    */
   tamperPolicyOrg?: string;
+  /**
+   * Append the signed reCAPTCHA score params (recaptchaScore / recaptchaScoreAt /
+   * recaptchaScoreSig) the START side would have minted, via the REAL signRecaptchaScore.
+   * `ageMs` back-dates the issue time to exercise expiry.
+   */
+  signRecaptchaScore?: { score: string; ageMs?: number };
+  /** Applied AFTER `signRecaptchaScore`: swap the score while keeping its signature. */
+  tamperRecaptchaScore?: string;
 }
 
 /** A serializable IdP intent, injected via the SSO callback's `retrieveIdpIntent` DI seam.

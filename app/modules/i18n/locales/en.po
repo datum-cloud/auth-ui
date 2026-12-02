@@ -28,7 +28,7 @@ msgstr "{0, plural, one {# attempt remaining.} other {# attempts remaining.}}"
 
 #. placeholder {0}: idp.name
 #. placeholder {0}: r.label
-#: app/components/auth-form/idp-button-list.tsx:85
+#: app/components/auth-form/idp-button-list.tsx:117
 #: app/routes/setup/mfa.tsx:186
 msgid "{0}"
 msgstr "{0}"
@@ -78,12 +78,12 @@ msgstr "Added {0}"
 msgid "Additional verification is required to continue."
 msgstr "Additional verification is required to continue."
 
-#: app/routes/signup/index.tsx:491
-#: app/routes/signup/index.tsx:643
+#: app/routes/signup/index.tsx:501
+#: app/routes/signup/index.tsx:656
 msgid "Already have an account?"
 msgstr "Already have an account?"
 
-#: app/routes/login/index.tsx:439
+#: app/routes/login/index.tsx:455
 msgid "An account with this email already exists — sign in to continue."
 msgstr "An account with this email already exists — sign in to continue."
 
@@ -170,7 +170,7 @@ msgstr "Change your password"
 
 #: app/routes/password/reset.tsx:109
 #: app/routes/recover/index.tsx:307
-#: app/routes/signup/index.tsx:413
+#: app/routes/signup/index.tsx:423
 #: app/routes/signup/method.tsx:264
 #: app/routes/signup/password.tsx:218
 msgid "Check your email"
@@ -192,7 +192,7 @@ msgstr "Choose how to sign in"
 msgid "Choose how you want to verify your identity."
 msgstr "Choose how you want to verify your identity."
 
-#: app/routes/login/index.tsx:435
+#: app/routes/login/index.tsx:451
 msgid "Choose your login method"
 msgstr "Choose your login method"
 
@@ -232,11 +232,11 @@ msgid "Connected accounts"
 msgstr "Connected accounts"
 
 #: app/routes/device/index.tsx:73
-#: app/routes/login/index.tsx:568
+#: app/routes/login/index.tsx:587
 #: app/routes/recover/complete.tsx:248
 #: app/routes/recover/index.tsx:346
-#: app/routes/signup/index.tsx:464
-#: app/routes/signup/index.tsx:628
+#: app/routes/signup/index.tsx:474
+#: app/routes/signup/index.tsx:641
 msgid "Continue"
 msgstr "Continue"
 
@@ -265,11 +265,11 @@ msgstr "Couldn't sign in"
 msgid "Couldn't verify"
 msgstr "Couldn't verify"
 
-#: app/routes/signup/index.tsx:512
+#: app/routes/signup/index.tsx:522
 msgid "Create a new account"
 msgstr "Create a new account"
 
-#: app/routes/login/index.tsx:618
+#: app/routes/login/index.tsx:637
 #: app/routes/signup/password.tsx:271
 msgid "Create account"
 msgstr "Create account"
@@ -301,11 +301,11 @@ msgstr "Device denied"
 msgid "Didn't get the email?"
 msgstr "Didn't get the email?"
 
-#: app/routes/login/index.tsx:392
-#: app/routes/login/index.tsx:407
+#: app/routes/login/index.tsx:408
+#: app/routes/login/index.tsx:423
 #: app/routes/recover/index.tsx:382
-#: app/routes/signup/index.tsx:546
-#: app/routes/signup/index.tsx:601
+#: app/routes/signup/index.tsx:559
+#: app/routes/signup/index.tsx:614
 msgid "Email"
 msgstr "Email"
 
@@ -317,8 +317,8 @@ msgstr "Email code"
 msgid "Email me a code"
 msgstr "Email me a code"
 
-#: app/routes/login/index.tsx:579
-#: app/routes/login/index.tsx:589
+#: app/routes/login/index.tsx:598
+#: app/routes/login/index.tsx:608
 #: app/routes/login/method.tsx:415
 msgid "Email me a sign-in link"
 msgstr "Email me a sign-in link"
@@ -339,7 +339,7 @@ msgstr "Email OTP"
 msgid "Email sign-in isn't available — use your username."
 msgstr "Email sign-in isn't available — use your username."
 
-#: app/routes/login/index.tsx:391
+#: app/routes/login/index.tsx:407
 msgid "Email, phone, or username"
 msgstr "Email, phone, or username"
 
@@ -408,7 +408,7 @@ msgstr "Finish creating your account"
 msgid "Finish setting up your passkey to sign in. If you leave this page first, you can finish it later from the Recover your account page."
 msgstr "Finish setting up your passkey to sign in. If you leave this page first, you can finish it later from the Recover your account page."
 
-#: app/routes/signup/index.tsx:584
+#: app/routes/signup/index.tsx:597
 msgid "First name"
 msgstr "First name"
 
@@ -420,7 +420,7 @@ msgstr "For your security, verify one of your sign-in methods to continue."
 msgid "Forgot password?"
 msgstr "Forgot password?"
 
-#: app/routes/signup/index.tsx:509
+#: app/routes/signup/index.tsx:519
 msgid "Get started"
 msgstr "Get started"
 
@@ -440,7 +440,7 @@ msgstr "Inactive"
 msgid "Incorrect credentials. Please try again."
 msgstr "Incorrect credentials. Please try again."
 
-#: app/routes/signup/index.tsx:592
+#: app/routes/signup/index.tsx:605
 msgid "Last name"
 msgstr "Last name"
 
@@ -479,7 +479,7 @@ msgstr "Name your passkey"
 msgid "Needs re-authentication"
 msgstr "Needs re-authentication"
 
-#: app/routes/login/index.tsx:446
+#: app/routes/login/index.tsx:462
 msgid "New passkey added. Sign in with it below."
 msgstr "New passkey added. Sign in with it below."
 
@@ -512,7 +512,7 @@ msgstr "No signed-in accounts."
 msgid "Not now"
 msgstr "Not now"
 
-#: app/routes/login/index.tsx:616
+#: app/routes/login/index.tsx:635
 msgid "Not registered?"
 msgstr "Not registered?"
 
@@ -534,7 +534,7 @@ msgstr "Open your authenticator app and enter the 6-digit code."
 msgid "or"
 msgstr "or"
 
-#: app/routes/signup/index.tsx:447
+#: app/routes/signup/index.tsx:457
 msgid "Or enter the code from that email"
 msgstr "Or enter the code from that email"
 
@@ -542,7 +542,7 @@ msgstr "Or enter the code from that email"
 msgid "Or import this URI in your authenticator app"
 msgstr "Or import this URI in your authenticator app"
 
-#: app/routes/login/index.tsx:509
+#: app/routes/login/index.tsx:528
 #: app/routes/login/method.tsx:398
 #: app/routes/reauth.tsx:310
 #: app/routes/setup/mfa.tsx:46
@@ -614,8 +614,8 @@ msgstr "Password must contain an uppercase letter."
 msgid "Password sign-in isn't available for this account."
 msgstr "Password sign-in isn't available for this account."
 
-#: app/routes/login/index.tsx:394
-#: app/routes/login/index.tsx:409
+#: app/routes/login/index.tsx:410
+#: app/routes/login/index.tsx:425
 msgid "Phone"
 msgstr "Phone"
 
@@ -638,7 +638,7 @@ msgstr "Please finish setting up your passkey before leaving this page. It will 
 
 #: app/routes/error.tsx:52
 #: app/routes/recover/index.tsx:362
-#: app/routes/signup/index.tsx:621
+#: app/routes/signup/index.tsx:634
 #: app/routes/verify/index.tsx:234
 msgid "Recover your account"
 msgstr "Recover your account"
@@ -664,7 +664,7 @@ msgstr "Register a passkey using your device's biometric sensor or PIN. You'll u
 msgid "Register passkey"
 msgstr "Register passkey"
 
-#: app/routes/signup/index.tsx:518
+#: app/routes/signup/index.tsx:528
 msgid "Registration is currently unavailable. Please contact your administrator."
 msgstr "Registration is currently unavailable. Please contact your administrator."
 
@@ -786,8 +786,8 @@ msgid "Set up SMS one-time code"
 msgstr "Set up SMS one-time code"
 
 #: app/routes/login/password.tsx:263
-#: app/routes/signup/index.tsx:495
-#: app/routes/signup/index.tsx:645
+#: app/routes/signup/index.tsx:505
+#: app/routes/signup/index.tsx:658
 #: app/routes/sso/ldap.tsx:85
 msgid "Sign in"
 msgstr "Sign in"
@@ -830,7 +830,7 @@ msgstr "Sign out of"
 msgid "Sign out other sessions"
 msgstr "Sign out other sessions"
 
-#: app/routes/login/index.tsx:601
+#: app/routes/login/index.tsx:620
 msgid "Sign-in is currently unavailable for this account. Please contact your administrator."
 msgstr "Sign-in is currently unavailable for this account. Please contact your administrator."
 
@@ -1047,8 +1047,8 @@ msgstr "Use your passkey to verify your identity."
 msgid "Use your security key to verify your identity."
 msgstr "Use your security key to verify your identity."
 
-#: app/routes/login/index.tsx:395
-#: app/routes/login/index.tsx:410
+#: app/routes/login/index.tsx:411
+#: app/routes/login/index.tsx:426
 #: app/routes/sso/ldap.tsx:76
 msgid "Username"
 msgstr "Username"
@@ -1160,11 +1160,11 @@ msgstr "We've sent a password reset link to <0>{0}</0>"
 msgid "We've sent a verification link to <0>{0}</0>"
 msgstr "We've sent a verification link to <0>{0}</0>"
 
-#: app/routes/signup/index.tsx:416
+#: app/routes/signup/index.tsx:426
 msgid "We've sent a verification link to <0>{sentEmail}</0>. Open it on this device to finish setting up your passkey."
 msgstr "We've sent a verification link to <0>{sentEmail}</0>. Open it on this device to finish setting up your passkey."
 
-#: app/routes/login/index.tsx:432
+#: app/routes/login/index.tsx:448
 msgid "Welcome"
 msgstr "Welcome"
 
@@ -1173,7 +1173,7 @@ msgid "While Datum is currently free of charge to use, we require a valid paymen
 msgstr "While Datum is currently free of charge to use, we require a valid payment method during the signup process."
 
 #: app/routes/recover/index.tsx:351
-#: app/routes/signup/index.tsx:476
+#: app/routes/signup/index.tsx:486
 msgid "Wrong address? Start over"
 msgstr "Wrong address? Start over"
 

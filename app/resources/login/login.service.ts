@@ -82,6 +82,11 @@ export interface StartIdpInput {
   policyOrg?: string;
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
+  /**
+   * reCAPTCHA score the caller verified for this click (recaptchaObserve), never a client value.
+   * Carried signed through the round trip; attached as session metadata.
+   */
+  recaptchaScore?: string;
 }
 
 export type StartIdpError = 'IDP_UNAVAILABLE';
@@ -104,6 +109,7 @@ export async function startIdpIntent(
     reauthHint,
     policyOrg,
     deviceTrackingToken,
+    recaptchaScore,
   }: StartIdpInput
 ): Promise<StartIdpResult> {
   const slug = idpTypeToSlug(idpId) ?? idpId;
@@ -112,6 +118,7 @@ export async function startIdpIntent(
     organization,
     policyOrg,
     deviceTrackingToken,
+    recaptchaScore,
   });
   // Guard the provider call: a ProviderError (Zitadel unavailable / IdP intent rejected) is the
   // designed IDP_UNAVAILABLE result (502 at route), NOT a crash to the error boundary. Unknown

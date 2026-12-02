@@ -19,6 +19,7 @@ import { clearIdpAutostart } from '@/modules/auth/session/idp-autostart';
 import { readLastUsedLogin } from '@/modules/auth/session/last-used-login';
 import { readPasskeyHint, clearPasskeyHint } from '@/modules/auth/session/passkey-hint';
 import { readReauthIntent } from '@/modules/auth/session/reauth-intent';
+import { useRecaptcha } from '@/modules/fraud/recaptcha';
 import { shouldBridgeToAuthorize, startIdpIntent, resolveIdentifier } from '@/resources/login';
 import { isEmailOtpSignInUsable } from '@/resources/login/email-otp-signin';
 import { resolveLoginView, resolveIdentifierField } from '@/resources/login/login-view';
@@ -36,6 +37,7 @@ import { providerForRequest } from '@/server/auth-context.server';
 import { loaderCsrf, assertCsrf } from '@/server/csrf';
 import { trustedAppOrigin } from '@/server/infra/app-origin.server';
 import { env } from '@/server/infra/env.server';
+import { recaptchaObserve } from '@/server/infra/recaptcha.server';
 import { getOrCreateFingerprintId, userAgentFromRequest } from '@/server/user-agent';
 import { Button } from '@datum-cloud/datum-ui/button';
 import { Form } from '@datum-cloud/datum-ui/form';
@@ -116,6 +118,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
       csrfToken,
       idps,
       emailDeliveryEnabled: env.AUTH_EMAIL_DELIVERY_ENABLED,
+      recaptchaSiteKey: env.RECAPTCHA_SITE_KEY ?? '',
       notice,
       lastUsedLogin,
       conditionalPasskey,
@@ -150,6 +153,13 @@ export async function action({ request }: ActionFunctionArgs) {
       if (organization) qs.set('organization', organization);
       return redirect(`/sso/ldap?${qs.toString()}`);
     }
+    // Observe-only, like /signup's IdP branch: a Google/GitHub click here can create an account
+    // too (the callback's auto-create), so the fraud service gets the button's score. Never
+    // rejects, never throws, never changes the redirect.
+    const recaptchaScore = await recaptchaObserve(
+      String(form.get('recaptchaToken') ?? ''),
+      'login_idp'
+    );
     const result = await startIdpIntent(provider, {
       idpId,
       origin: trustedAppOrigin(request),
@@ -157,6 +167,7 @@ export async function action({ request }: ActionFunctionArgs) {
       organization,
       reauthHint: reauthHint ?? undefined,
       deviceTrackingToken,
+      recaptchaScore,
     });
     if (!result.ok) return data({ error: result.error }, { status: 502 });
     // The authUrl is the provider's IdP-start URL; requestId + organization are threaded
@@ -316,11 +327,16 @@ export default function Login() {
     lastUsedLogin,
     conditionalPasskey,
     identityDiscovery,
+    recaptchaSiteKey,
   } = useLoaderData<typeof loader>();
   const { loginName, requestId, organization } = useLoginContext();
   const actionData = useActionData<typeof action>();
   const navigation = useNavigation();
   const { t } = useLingui();
+
+  // Loads the reCAPTCHA script (no-op when unconfigured) for the IdP buttons' observe-only
+  // login_idp score. Nothing else on this page is scored.
+  const mintRecaptchaToken = useRecaptcha(recaptchaSiteKey);
 
   // The action error surfaces INLINE through <FormError> (this replaces the per-route
   // toast). /login renders in the visual harness, so this is the intended re-baseline
@@ -478,6 +494,9 @@ export default function Login() {
             relative
             lastUsedLogin={lastUsedLogin}
             disabled={ceremonyBusy}
+            mintRecaptchaToken={
+              recaptchaSiteKey ? () => mintRecaptchaToken('login_idp') : undefined
+            }
           />
         ) : null}
 
