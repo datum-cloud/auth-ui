@@ -443,9 +443,7 @@ describe('ZitadelAuthProvider — user metadata', () => {
 
     expect(calls).to.have.length(1);
     expect(calls[0].userId).to.equal('u1');
-    expect(
-      calls[0].metadata.map((m) => [m.key, new TextDecoder().decode(m.value)])
-    ).to.deep.equal([
+    expect(calls[0].metadata.map((m) => [m.key, new TextDecoder().decode(m.value)])).to.deep.equal([
       ['signup/a', 'tok'],
       ['signup/b', '0.9'],
     ]);

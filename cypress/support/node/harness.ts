@@ -748,6 +748,21 @@ function buildProvider(s: Scenario): FakeAuthProvider {
       throw new ProviderError(code, `scripted register ${String(code)}`);
     }) as FakeAuthProvider['register'];
   }
+  for (const [userId, metadata] of Object.entries(s.userMetadata ?? {})) {
+    void provider.setUserMetadata(userId, metadata);
+  }
+  if (s.setUserMetadataError) {
+    const code = s.setUserMetadataError as ConstructorParameters<typeof ProviderError>[0];
+    provider.setUserMetadata = (async () => {
+      throw new ProviderError(code, `scripted setUserMetadata ${String(code)}`);
+    }) as FakeAuthProvider['setUserMetadata'];
+  }
+  if (s.getUserMetadataError) {
+    const code = s.getUserMetadataError as ConstructorParameters<typeof ProviderError>[0];
+    provider.getUserMetadata = (async () => {
+      throw new ProviderError(code, `scripted getUserMetadata ${String(code)}`);
+    }) as FakeAuthProvider['getUserMetadata'];
+  }
   if (s.registerErrorOnce) {
     // Fails the FIRST register() call, then delegates to the REAL fake register() — drives the
     // runEnumerationSafeRegister retry-once test ("register throws transient NOT_FOUND once
@@ -1475,6 +1490,8 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
           organization: i.organization,
           requestId: i.requestId,
           origin: i.origin ?? 'https://auth.datum.net',
+          deviceTrackingToken: i.deviceTrackingToken,
+          recaptchaScore: i.recaptchaScore,
         });
         break;
       }
@@ -1497,6 +1514,8 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
           idpUserId: i.idpUserId,
           idpUserName: i.idpUserName,
           userAgent: i.userAgent as never,
+          deviceTrackingToken: i.deviceTrackingToken,
+          recaptchaScore: i.recaptchaScore,
         });
         break;
       }
@@ -4287,6 +4306,9 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
   if (s.inspect?.lastCreateSessionFingerprintId) {
     inspect.lastCreateSessionFingerprintId =
       provider.lastCreateSessionOpts?.userAgent?.fingerprintId ?? null;
+  }
+  if (s.inspect?.userMetadata) {
+    inspect.userMetadata = provider.allUserMetadata();
   }
   if (s.inspect?.lastCreateSessionOpts) {
     inspect.lastCreateSessionOpts = provider.lastCreateSessionOpts ?? null;

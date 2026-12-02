@@ -27,7 +27,7 @@ import { loaderCsrf, assertCsrf } from '@/server/csrf';
 import { requireEmailVerification } from '@/server/env';
 import { trustedAppOrigin } from '@/server/infra/app-origin.server';
 import { env } from '@/server/infra/env.server';
-import { recaptchaRejects } from '@/server/infra/recaptcha.server';
+import { recaptchaGate } from '@/server/infra/recaptcha.server';
 import { waitUntilDeadline } from '@/server/timing';
 import { actionError } from '@/utils/errors/auth-error';
 import { Button } from '@datum-cloud/datum-ui/button';
@@ -151,7 +151,8 @@ export async function action({ request }: ActionFunctionArgs) {
   // Bot gate, before any Zitadel work so a rejection costs what an acceptance costs (G7).
   // Distinct action per intent, so an identifier token cannot be replayed against code entry.
   const recaptchaAction = form.get('intent') === 'code' ? 'signup_code' : 'signup';
-  if (await recaptchaRejects(String(form.get('recaptchaToken') ?? ''), recaptchaAction)) {
+  const recaptcha = await recaptchaGate(String(form.get('recaptchaToken') ?? ''), recaptchaAction);
+  if (recaptcha.rejected) {
     // Distinct from INVALID_INPUT, whose message tells the user to check their input —
     // misleading here, since the input was fine and the only fix is to resubmit.
     return data({ error: 'RECAPTCHA_FAILED' as const }, { status: 400 });
@@ -227,7 +228,7 @@ export async function action({ request }: ActionFunctionArgs) {
 
   // The name is what the user typed. It only lands on a FRESH account: an address that already
   // exists answers with the same generic terminal and its stored name is left alone.
-  const { email, firstName, lastName, organization, requestId } = parsed.data;
+  const { email, firstName, lastName, organization, requestId, deviceTrackingToken } = parsed.data;
 
   // t0 for the same constant-time deadline the code branch uses. The two responses that MUST stay
   // indistinguishable here are fresh and squatted: both return the generic terminal below, but they
@@ -251,6 +252,10 @@ export async function action({ request }: ActionFunctionArgs) {
       organization,
       requestId,
       origin: trustedAppOrigin(request),
+      // Stored on the new user and attached to the session the link click or code entry mints.
+      // The score is the one this request just verified, never a form field.
+      deviceTrackingToken,
+      recaptchaScore: recaptcha.metadataScore,
     });
     if (!result) return data({ error: 'INVALID_INPUT' as const }, { status: 400 });
     if ('refused' in result) return data({ error: result.refused }, { status: 400 });

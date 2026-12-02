@@ -465,6 +465,12 @@ export interface Scenario {
   addIdpLinkError?: ProviderErrorCode;
   /** register throws ProviderError(code) — auto-create registration-failure reason mapping. */
   registerError?: ProviderErrorCode;
+  /** setUserMetadata throws ProviderError(code) — sign-up must carry on without the signals. */
+  setUserMetadataError?: ProviderErrorCode;
+  /** getUserMetadata throws ProviderError(code) — sign-in must carry on without the signals. */
+  getUserMetadataError?: ProviderErrorCode;
+  /** userId → metadata written through the real setUserMetadata before the call. */
+  userMetadata?: Record<string, Record<string, string>>;
   /** register throws ProviderError(code) on the FIRST call only, then delegates to the real fake
    *  register() — drives the runEnumerationSafeRegister read-after-write retry test ("register
    *  throws transient NOT_FOUND once then succeeds"). */
@@ -566,6 +572,9 @@ export interface Scenario {
     | 'resendEmailCodeWithUrl'
     | 'verifyEmail'
     | 'verifyInvite'
+    // sign-up fraud signals parked on the user
+    | 'setUserMetadata'
+    | 'getUserMetadata'
   >;
   /** Provider state to read back after the call. */
   inspect?: {
@@ -578,6 +587,8 @@ export interface Scenario {
     lastCreateSessionFingerprintId?: boolean;
     /** Read the full lastCreateSessionOpts object (batch 8e: metadata / userAgent assertions). */
     lastCreateSessionOpts?: boolean;
+    /** Read every user's metadata (userId → key → value) after the call. */
+    userMetadata?: boolean;
     /**
      * HMAC round-trip the `sessions` cookie the service WROTE (outcome.setCookie) back into
      * entries, via the REAL cookie module. Lets a spec assert which identity was persisted —
@@ -603,6 +614,8 @@ export interface Scenario {
     organization?: string;
     requestId?: string;
     deviceTrackingToken?: string;
+    /** Server-verified reCAPTCHA metadata score (registerEmailLinkSignup, registerAndLinkIdp). */
+    recaptchaScore?: string;
     userAgent?: unknown;
     // IdP link fields (registerAndLinkIdp)
     idpIntentId?: string;

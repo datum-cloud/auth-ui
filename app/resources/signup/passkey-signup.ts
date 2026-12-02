@@ -13,6 +13,10 @@ export interface PasskeySignupInput {
   requestId?: string;
   /** Trusted app origin (PUBLIC_ORIGIN), never the request Host header. */
   origin: string;
+  /** MaxMind device-fingerprint token from the form; stored on the new user for the session. */
+  deviceTrackingToken?: string;
+  /** reCAPTCHA score the caller's gate verified (recaptchaGate), never a client value. */
+  recaptchaScore?: string;
 }
 
 /**
@@ -58,8 +62,8 @@ export async function registerPasskeySignup(
     if (enforce) return { refused: 'DISPOSABLE_EMAIL' };
   }
 
-  // Mints NO session and attaches no fraud metadata: both happen on the verification-link hop
-  // (/signup/complete), the only place a session is created.
+  // Mints NO session: that happens on the verification-link hop (/signup/complete) or code
+  // entry. The fraud signals are stored on the new user and attached to that session there.
   const result = await registerEmailLinkSignup(provider, {
     email: input.email,
     firstName: input.firstName,
@@ -67,6 +71,8 @@ export async function registerPasskeySignup(
     organization: input.organization,
     requestId: input.requestId,
     origin: input.origin,
+    deviceTrackingToken: input.deviceTrackingToken,
+    recaptchaScore: input.recaptchaScore,
   });
   return { email: result.email };
 }

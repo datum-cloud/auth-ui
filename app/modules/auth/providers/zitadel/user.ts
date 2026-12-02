@@ -200,8 +200,6 @@ export function getUserMetadata(
       }),
       {}
     );
-    return Object.fromEntries(
-      (resp.metadata ?? []).map((m) => [m.key, decoder.decode(m.value)])
-    );
+    return Object.fromEntries((resp.metadata ?? []).map((m) => [m.key, decoder.decode(m.value)]));
   });
 }

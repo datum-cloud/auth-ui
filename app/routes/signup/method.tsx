@@ -17,7 +17,7 @@ import { loaderCsrf, assertCsrf } from '@/server/csrf';
 import { requireEmailVerification } from '@/server/env';
 import { trustedAppOrigin } from '@/server/infra/app-origin.server';
 import { env } from '@/server/infra/env.server';
-import { recaptchaRejects } from '@/server/infra/recaptcha.server';
+import { recaptchaGate } from '@/server/infra/recaptcha.server';
 import { actionError } from '@/utils/errors/auth-error';
 import { Button } from '@datum-cloud/datum-ui/button';
 import { Icon } from '@datum-cloud/datum-ui/icons';
@@ -94,7 +94,8 @@ export async function action({ request }: ActionFunctionArgs) {
   // Bot gate. This route is a second entry point into registerPasskeySignup — its loader mints
   // a CSRF token with no session precondition, so a script could POST straight here. Action is
   // 'signup', shared with /signup's identifier form: both perform the same registration step.
-  if (await recaptchaRejects(String(form.get('recaptchaToken') ?? ''), 'signup')) {
+  const recaptcha = await recaptchaGate(String(form.get('recaptchaToken') ?? ''), 'signup');
+  if (recaptcha.rejected) {
     // Distinct from INVALID_INPUT, whose message tells the user to check their input —
     // misleading here, since the input was fine and the only fix is to resubmit.
     return data({ error: 'RECAPTCHA_FAILED' as const }, { status: 400 });
@@ -103,7 +104,8 @@ export async function action({ request }: ActionFunctionArgs) {
   const parsed = signupMethodSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return data({ error: 'INVALID_INPUT' as const }, { status: 400 });
 
-  const { loginName, firstName, lastName, organization, requestId } = parsed.data;
+  const { loginName, firstName, lastName, organization, requestId, deviceTrackingToken } =
+    parsed.data;
 
   // Both signup routes share ONE register path (policy gate → delivery gate → register), so a
   // tightened check cannot apply to one and miss the other. See resources/signup/passkey-signup.ts.
@@ -119,6 +121,8 @@ export async function action({ request }: ActionFunctionArgs) {
       organization,
       requestId,
       origin: trustedAppOrigin(request),
+      deviceTrackingToken,
+      recaptchaScore: recaptcha.metadataScore,
     });
     if (!result) return data({ error: 'INVALID_INPUT' as const }, { status: 400 });
     if ('refused' in result) return data({ error: result.refused }, { status: 400 });

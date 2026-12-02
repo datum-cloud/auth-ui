@@ -438,6 +438,10 @@ export class FakeAuthProvider implements AuthProvider {
 
   // ─── fake-only inspection helpers (not on AuthProvider interface) ─────────────
 
+  /** Every user's metadata (userId → key → value), for specs to assert on. */
+  allUserMetadata(): Record<string, Record<string, string>> {
+    return Object.fromEntries(this.userMetadata);
+  }
   isEmailVerified(userId: string): boolean {
     return this.emailVerified.get(userId) ?? false;
   }

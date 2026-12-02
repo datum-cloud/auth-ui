@@ -26,6 +26,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
   const userId = url.searchParams.get('userId') ?? '';
   const organization = url.searchParams.get('organization') ?? undefined;
   const next = url.searchParams.get('next') ?? undefined;
+  // Fallback only: the token stored on the user at sign-up wins (completeEmailLinkSignup), and
+  // the reCAPTCHA score is never read from the URL at all.
   const deviceTrackingToken = url.searchParams.get('deviceTrackingToken') ?? undefined;
   // The email link carries the oidc_/saml_ requestId; without threading it the ceremony can
   // never resume at /authorize after email-link signup completes.
