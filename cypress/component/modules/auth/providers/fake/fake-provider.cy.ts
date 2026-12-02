@@ -143,3 +143,16 @@ describe('FakeAuthProvider — Phase 1 surface', () => {
     expect(await p.getSession(s.id, s.token)).to.be.null;
   });
 });
+
+describe('FakeAuthProvider — user metadata', () => {
+  it('merges writes and reads back by key prefix', async () => {
+    const p = new FakeAuthProvider();
+    await p.setUserMetadata('u1', { 'signup/a': 'one', 'other/x': 'x' });
+    await p.setUserMetadata('u1', { 'signup/b': 'two' });
+    expect(await p.getUserMetadata('u1', 'signup/')).to.deep.equal({
+      'signup/a': 'one',
+      'signup/b': 'two',
+    });
+    expect(await p.getUserMetadata('u2', 'signup/')).to.deep.equal({});
+  });
+});

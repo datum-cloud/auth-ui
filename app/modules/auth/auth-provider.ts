@@ -154,6 +154,15 @@ export interface AuthProvider {
   getUser(id: string): Promise<User | null>;
   listAuthMethods(userId: string): Promise<AuthMethod[]>;
   register(input: RegisterInput): Promise<RegisterResult>; // P2
+  /**
+   * Write string values into the user's own metadata (Zitadel user metadata), merging with what
+   * is there: keys not named are left alone. Server-side storage for values that must outlive
+   * the request that learned them, e.g. the fraud signals sign-up hands to the session it mints
+   * later, on the email-link click.
+   */
+  setUserMetadata(userId: string, metadata: Record<string, string>): Promise<void>;
+  /** The user's metadata entries whose key starts with `keyPrefix`, as strings. */
+  getUserMetadata(userId: string, keyPrefix: string): Promise<Record<string, string>>;
 
   // session
   createSession(checks: SessionChecks, opts?: SessionOpts): Promise<Session>;

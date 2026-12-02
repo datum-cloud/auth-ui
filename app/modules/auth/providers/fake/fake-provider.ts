@@ -198,6 +198,7 @@ export class FakeAuthProvider implements AuthProvider {
   private readonly registrationDomains = new Map<string, string>();
   private readonly assertionDomains = new Map<string, string>();
   private mfaSkippedAt = new Map<string, string>(); // P5: userId → ISO timestamp of last skip
+  private userMetadata = new Map<string, Record<string, string>>(); // userId → key → value
   private issuedOtpEmailCodes = new Map<string, string>(); // sessionId → returnCode issued for that session
   private deviceAuthSeeds: DeviceAuthSeed[]; // P6
   private samlRequestSeeds: SamlRequestSeed[]; // P6
@@ -367,6 +368,17 @@ export class FakeAuthProvider implements AuthProvider {
     // > verifyUrlTemplate > plain): emailCode is surfaced only for the returnCode path, never
     // when emailVerified short-circuits it.
     return input.returnCode && !input.emailVerified ? { ...user, emailCode: code } : user;
+  }
+
+  async setUserMetadata(userId: string, metadata: Record<string, string>): Promise<void> {
+    // Merge, like Zitadel's SetUserMetadata: keys not named are left alone.
+    this.userMetadata.set(userId, { ...(this.userMetadata.get(userId) ?? {}), ...metadata });
+  }
+
+  async getUserMetadata(userId: string, keyPrefix: string): Promise<Record<string, string>> {
+    return Object.fromEntries(
+      Object.entries(this.userMetadata.get(userId) ?? {}).filter(([k]) => k.startsWith(keyPrefix))
+    );
   }
 
   // ─── password ────────────────────────────────────────────────────────────────
