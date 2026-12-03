@@ -44,6 +44,8 @@ export interface ScenarioSeed {
    * unknown identifier under the org that claims its domain.
    */
   orgDomains?: Record<string, string>;
+  /** The BASE allowDomainDiscovery flag (fake-provider.ts's `allowDomainDiscovery` seed). */
+  allowDomainDiscovery?: boolean;
   /** Instance Default Organization getDefaultOrg returns (org-first fallback). Default
    *  'org-default-fake' in the fake; pass `null` for the "no default org" last-resort branch. */
   defaultOrgId?: string | null;

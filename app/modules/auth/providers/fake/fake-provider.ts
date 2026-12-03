@@ -106,6 +106,7 @@ interface Seed {
   idpIntents?: Record<string, IdpIntentResult>; // P4: pre-seeded intent results keyed by intentId
   settingsByOrg?: Record<string, Partial<LoginSettings>>; // P5: per-org setting overrides (e.g. forceMfa)
   orgDomains?: Record<string, string>; // P2 domain discovery: email domain → orgId
+  allowDomainDiscovery?: boolean; // P2 domain discovery: the BASE flag (setAllowDomainDiscovery)
   /**
    * Instance Default Organization id returned by getDefaultOrg (the org-first / default-org
    * fallback). Defaults to a stable fake id ('org-default-fake'); seed `null` to exercise the
@@ -239,6 +240,7 @@ export class FakeAuthProvider implements AuthProvider {
     this.idpIntents = seed.idpIntents ?? {}; // P4
     this.settingsByOrg = seed.settingsByOrg ?? {}; // P5
     this.orgDomains = seed.orgDomains ?? {}; // P2 domain discovery
+    this.allowDomainDiscovery = seed.allowDomainDiscovery ?? false;
     // Stable fake default org unless the seed pins one (or `null` for the no-default branch).
     this.defaultOrgId = seed.defaultOrgId !== undefined ? seed.defaultOrgId : 'org-default-fake';
     this.deviceAuthSeeds = seed.deviceAuths ?? []; // P6

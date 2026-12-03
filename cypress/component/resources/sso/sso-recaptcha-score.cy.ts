@@ -287,6 +287,40 @@ describe('IdP button → callback round trip', () => {
       });
   });
 
+  it("domain discovery's server-started IdP leaves a first-time user's score out", () => {
+    // allowDomainDiscovery on, and acme.test's org signs in only through its one IdP: /login
+    // starts that IdP itself, with no button to score.
+    callService({
+      fn: 'loginAction',
+      env: RECAPTCHA_ENV,
+      seed: {
+        allowDomainDiscovery: true,
+        orgDomains: { 'acme.test': 'org-acme' },
+        settingsByOrg: { 'org-acme': { allowPassword: false, allowExternalIdp: true } },
+        idps: [{ id: 'idp-acme', name: 'Acme SSO', type: 'OIDC' }],
+      },
+      recordCalls: ['startIdpIntent'],
+      request: {
+        url: 'http://localhost:3000/id/login',
+        form: { loginName: 'new.hire@acme.test' },
+        csrf: true,
+      },
+    })
+      .then((start) => {
+        expect(start.calls?.startIdpIntent?.[0]?.[0], 'discovery started the org IdP').to.equal(
+          'idp-acme'
+        );
+        const bound = boundScoreCookie(start);
+        expect(bound?.score).to.equal('unavailable');
+        expect(bound?.intentId).to.equal(bound?.stateIntentId);
+        return callbackFrom(start, bound?.stateIntentId ?? '');
+      })
+      .then((v) => {
+        expect(v.response?.status).to.equal(302);
+        expect(sessionMetadata(v), 'not scored "0"').to.equal(undefined);
+      });
+  });
+
   it('a start from /sso, which runs no reCAPTCHA, gives a new account "0"', () => {
     callService({
       fn: 'runSsoAction',

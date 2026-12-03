@@ -37,7 +37,7 @@ import { providerForRequest } from '@/server/auth-context.server';
 import { loaderCsrf, assertCsrf } from '@/server/csrf';
 import { trustedAppOrigin } from '@/server/infra/app-origin.server';
 import { env } from '@/server/infra/env.server';
-import { recaptchaObserve } from '@/server/infra/recaptcha.server';
+import { recaptchaObserve, recaptchaServerStartScore } from '@/server/infra/recaptcha.server';
 import { getOrCreateFingerprintId, userAgentFromRequest } from '@/server/user-agent';
 import { Button } from '@datum-cloud/datum-ui/button';
 import { Form } from '@datum-cloud/datum-ui/form';
@@ -224,8 +224,10 @@ export async function action({ request }: ActionFunctionArgs) {
         requestId: result.startIdp.requestId,
         organization: result.startIdp.organization,
         reauthHint: result.startIdp.loginName,
+        recaptchaScore: recaptchaServerStartScore(),
       });
       if (!idpResult.ok) return data({ error: idpResult.error }, { status: 502 });
+      if (idpResult.recaptchaCookie) headers.append('set-cookie', idpResult.recaptchaCookie);
       return redirect(idpResult.authUrl, { headers });
     }
     const verifyParams = new URLSearchParams(result.params);
@@ -290,8 +292,10 @@ export async function action({ request }: ActionFunctionArgs) {
       requestId: result.startIdp.requestId,
       organization: result.startIdp.organization,
       reauthHint: result.startIdp.loginName,
+      recaptchaScore: recaptchaServerStartScore(),
     });
     if (!idpResult.ok) return data({ error: idpResult.error }, { status: 502 });
+    if (idpResult.recaptchaCookie) headers.append('set-cookie', idpResult.recaptchaCookie);
     return redirect(idpResult.authUrl, { headers });
   }
   // Every account with >= 1 usable method now resolves to the same target — /login/method —

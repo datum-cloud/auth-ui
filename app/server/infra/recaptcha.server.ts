@@ -63,6 +63,16 @@ export type RecaptchaVerdict = {
  */
 export const RECAPTCHA_SCORE_UNAVAILABLE = 'unavailable';
 
+/**
+ * The score to bind to an IdP intent the server starts itself, such as domain discovery's
+ * auto-redirect to an org's only IdP. There is no button to score, so when reCAPTCHA is
+ * configured it binds RECAPTCHA_SCORE_UNAVAILABLE: the callback then leaves the score out rather
+ * than scoring a real first-time user "0" for a cookie no page could have set.
+ */
+export function recaptchaServerStartScore(): string | undefined {
+  return recaptchaConfigured() ? RECAPTCHA_SCORE_UNAVAILABLE : undefined;
+}
+
 export function recaptchaConfigured(): boolean {
   return Boolean(env.RECAPTCHA_SITE_KEY && env.RECAPTCHA_SECRET_KEY);
 }
