@@ -84,22 +84,23 @@ function isBoundScore(value: unknown): value is BoundScore {
   );
 }
 
+function hasScoreCookie(request: Request, intentId: string): boolean {
+  const name = `${COOKIE_PREFIX}${intentId}`;
+  return (
+    INTENT_ID_SHAPE.test(intentId) &&
+    (request.headers.get('cookie') ?? '').split(/;\s*/).some((part) => part.startsWith(`${name}=`))
+  );
+}
+
 /** The score bound to `intentId`, only if this deployment bound it to that intent recently. */
 export async function readRecaptchaScore(
   request: Request,
   intentId: string,
   nowMs: number = Date.now()
 ): Promise<SignedScoreVerdict> {
-  const header = request.headers.get('cookie');
-  const name = `${COOKIE_PREFIX}${intentId}`;
-  if (
-    !INTENT_ID_SHAPE.test(intentId) ||
-    !header?.split(/;\s*/).some((part) => part.startsWith(`${name}=`))
-  ) {
-    return { ok: false, reason: 'absent' };
-  }
+  if (!hasScoreCookie(request, intentId)) return { ok: false, reason: 'absent' };
   // parse returns null for a bad signature.
-  const value: unknown = await scoreCookie(intentId).parse(header);
+  const value: unknown = await scoreCookie(intentId).parse(request.headers.get('cookie'));
   if (!isBoundScore(value) || value.intentId !== intentId || !SCORE_SHAPE.test(value.score)) {
     return { ok: false, reason: 'invalid' };
   }
@@ -108,6 +109,19 @@ export async function readRecaptchaScore(
     return { ok: false, reason: 'expired' };
   }
   return { ok: true, score: value.score };
+}
+
+/**
+ * A Set-Cookie that expires `intentId`'s score cookie, when the request carries one. The callback
+ * sends it on every redirect, so retried IdP clicks don't leave cookies riding on every /id
+ * request until they expire.
+ */
+export async function clearRecaptchaScore(
+  request: Request,
+  intentId: string | null
+): Promise<string | undefined> {
+  if (!intentId || !hasScoreCookie(request, intentId)) return undefined;
+  return scoreCookie(intentId).serialize('', { maxAge: 0 });
 }
 
 /**

@@ -59,6 +59,35 @@ const signInExisting = (request: Scenario['request'], configured = false) =>
   });
 
 describe('processIdpCallback — reCAPTCHA score bound to the intent', () => {
+  it("expires the intent's score cookie on the way out, success or error", () => {
+    autoCreate({
+      url: CB('id=intent-1&token=tok-1'),
+      recaptchaScoreCookie: { intentId: 'intent-1', score: '0.9' },
+    }).then((v) => {
+      const cleared = (v.response?.setCookies ?? []).find((c) =>
+        c.startsWith('idp-recaptcha-intent-1=')
+      );
+      expect(cleared, 'cleared on success').to.match(/Max-Age=0/i);
+    });
+    autoCreate({
+      // No token: the callback bails out to the error page.
+      url: CB('id=intent-1'),
+      recaptchaScoreCookie: { intentId: 'intent-1', score: '0.9' },
+    }).then((v) => {
+      expect(v.response?.location ?? '').to.include('error');
+      const cleared = (v.response?.setCookies ?? []).find((c) =>
+        c.startsWith('idp-recaptcha-intent-1=')
+      );
+      expect(cleared, 'cleared on error').to.match(/Max-Age=0/i);
+    });
+    autoCreate({ url: CB('id=intent-1&token=tok-1') }).then((v) => {
+      expect(
+        (v.response?.setCookies ?? []).some((c) => c.startsWith('idp-recaptcha-')),
+        'nothing to clear, no header'
+      ).to.equal(false);
+    });
+  });
+
   it('auto-create writes the bound score and the tracking token into the new session', () => {
     autoCreate({
       url: CB('id=intent-1&token=tok-1&deviceTrackingToken=mm-1'),

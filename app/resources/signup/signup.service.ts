@@ -187,8 +187,8 @@ export interface SignupIdpLinkInput {
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
   /**
-   * Server-verified reCAPTCHA score from the IdP button, carried through the round trip in a
-   * signed param (signed-recaptcha-score.ts); attached as session metadata.
+   * Server-verified reCAPTCHA score from the IdP button, bound to the IdP intent in a signed
+   * cookie (signed-recaptcha-score.ts); attached as session metadata.
    */
   recaptchaScore?: string;
   /** Zitadel session userAgent metadata (Device/Location in cloud-portal). */

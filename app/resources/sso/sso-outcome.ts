@@ -23,6 +23,8 @@ export type SsoOutcome =
       fingerprintCookie?: string;
       // Clears the `reauth-intent` marker once a re-auth flow resolves (match or mismatch).
       reauthClearCookie?: string;
+      // Clears the intent's reCAPTCHA score cookie once the callback has read it.
+      recaptchaClearCookie?: string;
     }
   | { kind: 'data'; payload: unknown; status?: number; headers?: Record<string, string> }
   | { kind: 'response'; response: Response };
@@ -40,7 +42,8 @@ export function outcomeToResponse(outcome: SsoOutcome): Response | ReturnType<ty
         outcome.lastUsedCookie ||
         outcome.passkeyHintCookie ||
         outcome.fingerprintCookie ||
-        outcome.reauthClearCookie
+        outcome.reauthClearCookie ||
+        outcome.recaptchaClearCookie
       ) {
         const h = new Headers();
         if (outcome.setCookie) h.append('set-cookie', outcome.setCookie);
@@ -48,6 +51,7 @@ export function outcomeToResponse(outcome: SsoOutcome): Response | ReturnType<ty
         if (outcome.passkeyHintCookie) h.append('set-cookie', outcome.passkeyHintCookie);
         if (outcome.fingerprintCookie) h.append('set-cookie', outcome.fingerprintCookie);
         if (outcome.reauthClearCookie) h.append('set-cookie', outcome.reauthClearCookie);
+        if (outcome.recaptchaClearCookie) h.append('set-cookie', outcome.recaptchaClearCookie);
         return redirect(outcome.location, { headers: h });
       }
       return redirect(outcome.location);

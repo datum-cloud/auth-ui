@@ -29,7 +29,11 @@ import {
 import { decideIdpCallback } from '@/resources/sso/idp-callback';
 import { POLICY_ORG_PURPOSE } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent, requestScopedProviderReads } from '@/resources/sso/idp-session';
-import { callbackRecaptchaScore, readRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
+import {
+  callbackRecaptchaScore,
+  clearRecaptchaScore,
+  readRecaptchaScore,
+} from '@/resources/sso/signed-recaptcha-score';
 import type { SsoOutcome } from '@/resources/sso/sso-outcome';
 import { env } from '@/server/infra/env.server';
 import { recaptchaConfigured } from '@/server/infra/recaptcha.server';
@@ -86,6 +90,21 @@ export async function processIdpCallback(
   request: Request,
   slugParam: string | undefined,
   deps: CallbackLoaderDeps = {}
+): Promise<SsoOutcome> {
+  const outcome = await resolveIdpCallback(provider, request, slugParam, deps);
+  if (outcome.kind !== 'redirect') return outcome;
+  // The intent's reCAPTCHA score cookie has been read (or never will be): expire it on every
+  // way out, success or error.
+  const intentId = new URL(request.url).searchParams.get('id');
+  const recaptchaClearCookie = await clearRecaptchaScore(request, intentId);
+  return recaptchaClearCookie ? { ...outcome, recaptchaClearCookie } : outcome;
+}
+
+async function resolveIdpCallback(
+  provider: AuthProvider,
+  request: Request,
+  slugParam: string | undefined,
+  deps: CallbackLoaderDeps
 ): Promise<SsoOutcome> {
   const url = new URL(request.url);
   const parsed = CallbackQuery.safeParse(Object.fromEntries(url.searchParams));
