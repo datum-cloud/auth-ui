@@ -12,7 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verified on the new user and moves it into the session on the link click or code entry. The
   Google/GitHub buttons on `/signup` and `/login` are now scored too (actions `signup_idp` and
   `login_idp`), observe-only: the score never blocks or changes the redirect, and it crosses the
-  IdP round trip in a signed parameter that expires after 30 minutes.
+  IdP round trip in a signed parameter that expires after 30 minutes. With reCAPTCHA configured,
+  every IdP start signs a value, and a new account whose signed score was removed or altered on
+  the way back gets `"0"`.
 
 ### Changed
 - The two pods now run on different nodes and prefer different zones. Previously both

@@ -29,9 +29,10 @@ import {
 import { decideIdpCallback } from '@/resources/sso/idp-callback';
 import { POLICY_ORG_PURPOSE } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent, requestScopedProviderReads } from '@/resources/sso/idp-session';
-import { readRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
+import { callbackRecaptchaScore, readRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
 import type { SsoOutcome } from '@/resources/sso/sso-outcome';
 import { env } from '@/server/infra/env.server';
+import { recaptchaConfigured } from '@/server/infra/recaptcha.server';
 import { logAuthEvent } from '@/server/observability';
 import { verifyParam } from '@/server/signed-param';
 import { getOrCreateFingerprintId, userAgentFromRequest } from '@/server/user-agent';
@@ -135,16 +136,26 @@ export async function processIdpCallback(
     recaptchaScoreSig,
   } = parsed.data;
 
-  // AUTHENTICATE the reCAPTCHA score the start action verified. Unsigned, mis-signed, malformed
-  // or stale values are dropped: the session then simply carries no `recaptcha/score`. Never
-  // fails the sign-in — this is a fraud signal, not a gate.
+  // AUTHENTICATE the reCAPTCHA score the start action signed. A sign-in or link keeps only a
+  // score that verifies; a new account (auto-create) gets "0" for anything removed or altered
+  // when reCAPTCHA is configured (callbackRecaptchaScore). Never fails the sign-in — this is a
+  // fraud signal, not a gate.
   const scoreVerdict = readRecaptchaScore({
     score: rawRecaptchaScore,
     issuedAt: recaptchaScoreAt,
     signature: recaptchaScoreSig,
   });
-  const recaptchaScore = scoreVerdict.ok ? scoreVerdict.score : undefined;
-  if (!scoreVerdict.ok && scoreVerdict.reason !== 'absent') {
+  const recaptchaIsConfigured = recaptchaConfigured();
+  const recaptchaScore = callbackRecaptchaScore(scoreVerdict, {
+    newAccount: false,
+    configured: recaptchaIsConfigured,
+  });
+  const newAccountRecaptchaScore = callbackRecaptchaScore(scoreVerdict, {
+    newAccount: true,
+    configured: recaptchaIsConfigured,
+  });
+  // Missing params are only suspicious when every start signs them.
+  if (!scoreVerdict.ok && (scoreVerdict.reason !== 'absent' || recaptchaIsConfigured)) {
     logAuthEvent('idp_recaptcha_score', 'failure', { reason: scoreVerdict.reason, requestId });
   }
 
@@ -551,7 +562,7 @@ export async function processIdpCallback(
           emailVerified: intent.draft?.emailVerified ?? false,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
-          recaptchaScore,
+          recaptchaScore: newAccountRecaptchaScore,
         });
         // Audit the created account (no email — PII guard). viaDomainAllowlist/aliased are the
         // TEMPORARY ADR 007 fields; they read false everywhere the flag is unset.

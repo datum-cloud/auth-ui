@@ -14,7 +14,11 @@
 // APP_BASENAME is defined once in resources/shared; re-exported here for back-compat
 // (the sso barrel and this module's URL builder both consume it).
 import { APP_BASENAME } from '@/resources/shared/app-basename';
-import { signRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
+import {
+  RECAPTCHA_SCORE_UNSCORED,
+  signRecaptchaScore,
+} from '@/resources/sso/signed-recaptcha-score';
+import { recaptchaConfigured } from '@/server/infra/recaptcha.server';
 import { signParam } from '@/server/signed-param';
 
 export { APP_BASENAME };
@@ -51,9 +55,11 @@ export interface IdpReturnOpts {
    */
   deviceTrackingToken?: string;
   /**
-   * reCAPTCHA score the start action verified for the IdP button (recaptchaObserve). Rides on
-   * the success URL SIGNED with its issue time (signed-recaptcha-score.ts) so the callback can
-   * write it into the new session's `recaptcha/score` metadata without trusting the URL.
+   * reCAPTCHA score the start action verified for the IdP button (recaptchaObserve), or
+   * RECAPTCHA_SCORE_UNAVAILABLE. Rides on the success URL SIGNED with its issue time
+   * (signed-recaptcha-score.ts) so the callback can write it into the new session's
+   * `recaptcha/score` metadata without trusting the URL. Left unset by starts that run no
+   * reCAPTCHA, which sign RECAPTCHA_SCORE_UNSCORED instead when reCAPTCHA is configured.
    */
   recaptchaScore?: string;
 }
@@ -89,8 +95,12 @@ export function idpReturnUrls(
     query.set('policyOrgSig', signParam(POLICY_ORG_PURPOSE, opts.policyOrg));
   }
   if (opts?.deviceTrackingToken) query.set('deviceTrackingToken', opts.deviceTrackingToken);
-  if (opts?.recaptchaScore) {
-    for (const [key, value] of Object.entries(signRecaptchaScore(opts.recaptchaScore))) {
+  // With reCAPTCHA configured, every start signs a value, even one that ran no reCAPTCHA, so the
+  // callback can treat missing params as removed (callbackRecaptchaScore).
+  const recaptchaScore =
+    opts?.recaptchaScore ?? (recaptchaConfigured() ? RECAPTCHA_SCORE_UNSCORED : undefined);
+  if (recaptchaScore) {
+    for (const [key, value] of Object.entries(signRecaptchaScore(recaptchaScore))) {
       query.set(key, value);
     }
   }

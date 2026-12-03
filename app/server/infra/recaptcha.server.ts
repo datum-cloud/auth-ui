@@ -57,6 +57,12 @@ export type RecaptchaVerdict = {
   errorCodes?: RecaptchaErrorCode[];
 };
 
+/**
+ * Stands in for a score when reCAPTCHA is configured but Google gave none (unreachable, or a
+ * valid token with no score). It never reaches session metadata.
+ */
+export const RECAPTCHA_SCORE_UNAVAILABLE = 'unavailable';
+
 export function recaptchaConfigured(): boolean {
   return Boolean(env.RECAPTCHA_SITE_KEY && env.RECAPTCHA_SECRET_KEY);
 }
@@ -195,18 +201,23 @@ export async function recaptchaRejects(token: string, expectedAction: string): P
  * For entry points that must stay ungated — the IdP buttons, whose account is created behind a
  * real OAuth round-trip a bot cannot forge — but whose score the fraud service still wants. The
  * action must not be in SCORE_ENFORCED_ACTIONS, so even the logged decision reads `pass`.
+ *
+ * When reCAPTCHA is configured but Google gave no score, it returns RECAPTCHA_SCORE_UNAVAILABLE
+ * rather than undefined, so the IdP callback can tell "Google could not say" apart from params
+ * that were stripped on the way (signed-recaptcha-score.ts).
  */
 export async function recaptchaObserve(
   token: string,
   expectedAction: string
 ): Promise<string | undefined> {
+  let score: string | undefined;
   try {
-    return (await recaptchaGate(token, expectedAction)).metadataScore;
+    score = (await recaptchaGate(token, expectedAction)).metadataScore;
   } catch {
     // verifyRecaptcha never throws; this guards the logging and metrics around it, so a fault
     // there costs the score and nothing else.
-    return undefined;
   }
+  return score ?? (recaptchaConfigured() ? RECAPTCHA_SCORE_UNAVAILABLE : undefined);
 }
 
 /**
