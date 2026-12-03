@@ -118,7 +118,7 @@ import {
 import { getActiveIdPs } from '@/resources/sso/idp-providers';
 import { idpReturnUrls } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent } from '@/resources/sso/idp-session';
-import { signRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
+import { bindRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
 import { dispatchEmailCode, resendEmailCode, submitEmailCode } from '@/resources/verify';
 import {
   requestPasskeyAttestation,
@@ -522,6 +522,14 @@ async function buildCookieHeader(req: RequestSpec): Promise<string | undefined> 
     parts.push((await serializeLastUsedLogin(req.lastUsedLogin)).split(';')[0]);
   if (req.passkeyHint) parts.push((await serializePasskeyHint(req.passkeyHint)).split(';')[0]);
   if (req.idpAutostart) parts.push((await serializeIdpAutostart(req.idpAutostart)).split(';')[0]);
+  if (req.recaptchaScoreCookie) {
+    const { intentId, score, ageMs = 0, renameTo } = req.recaptchaScoreCookie;
+    const cookie = (await bindRecaptchaScore(intentId, score, Date.now() - ageMs)).split(';')[0];
+    parts.push(
+      renameTo ? cookie.replace(`idp-recaptcha-${intentId}=`, `idp-recaptcha-${renameTo}=`) : cookie
+    );
+  }
+  for (const raw of req.rawCookies ?? []) parts.push(raw.split(';')[0]);
   return parts.length > 0 ? parts.join('; ') : undefined;
 }
 
@@ -530,18 +538,6 @@ async function buildCookieHeader(req: RequestSpec): Promise<string | undefined> 
  * have minted (see RequestSpec.signPolicyOrg). Routed through `idpReturnUrls` itself rather than
  * calling the signer directly, so the producer and the consumer under test are the shipping pair.
  */
-function withSignedRecaptchaScore(spec: RequestSpec): RequestSpec {
-  if (!spec.signRecaptchaScore) return spec;
-  const { score, ageMs = 0 } = spec.signRecaptchaScore;
-  const url = new URL(spec.url);
-  for (const [key, value] of Object.entries(signRecaptchaScore(score, Date.now() - ageMs))) {
-    url.searchParams.set(key, value);
-  }
-  // Keep the signature, swap the score it vouches for (see RequestSpec.tamperRecaptchaScore).
-  if (spec.tamperRecaptchaScore) url.searchParams.set('recaptchaScore', spec.tamperRecaptchaScore);
-  return { ...spec, url: url.toString() };
-}
-
 function withSignedPolicyOrg(spec: RequestSpec): RequestSpec {
   if (!spec.signPolicyOrg) return spec;
   const minted = new URL(
@@ -993,9 +989,7 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
     };
   }
 
-  const requestSpec = s.request
-    ? withSignedRecaptchaScore(withSignedPolicyOrg(s.request))
-    : undefined;
+  const requestSpec = s.request ? withSignedPolicyOrg(s.request) : undefined;
   const cookieHeader = requestSpec ? await buildCookieHeader(requestSpec) : undefined;
   const request = requestSpec
     ? buildRequest(

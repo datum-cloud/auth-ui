@@ -697,12 +697,19 @@ export class FakeAuthProvider implements AuthProvider {
 
   // ─── external idp (P4) ───────────────────────────────────────────────────────
 
+  /** Counter behind each fake intent's id. */
+  private idpIntentSeq = 0;
+
   async startIdpIntent(
     idpId: string,
     _urls: { success: string; failure: string }
   ): Promise<{ authUrl?: string; formData?: unknown }> {
-    // Deterministic authUrl — Cypress can assert it contains the idpId (Task 11).
-    return { authUrl: `https://idp.test/authorize?idp=${idpId}` };
+    // Deterministic authUrl — Cypress can assert it contains the idpId (Task 11). Like Zitadel,
+    // the OAuth `state` is the new intent's id (signed-recaptcha-score.ts binds to it).
+    this.idpIntentSeq += 1;
+    return {
+      authUrl: `https://idp.test/authorize?idp=${idpId}&state=fake-intent-${this.idpIntentSeq}`,
+    };
   }
 
   async retrieveIdpIntent(idpIntentId: string, _token: string): Promise<IdpIntentResult> {

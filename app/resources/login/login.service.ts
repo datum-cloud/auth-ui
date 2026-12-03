@@ -33,6 +33,7 @@ import {
 import { nextStepFromSession, threadParams } from '@/resources/shared/next-step-params';
 import { resolveOrg, resolvePolicyOrg } from '@/resources/shared/resolve-org';
 import { idpReturnUrls } from '@/resources/sso/idp-return-urls';
+import { bindRecaptchaScore, intentIdFromAuthUrl } from '@/resources/sso/signed-recaptcha-score';
 import { paths } from '@/routes/paths';
 import { logAuthEvent, hashActor } from '@/server/observability';
 
@@ -83,15 +84,23 @@ export interface StartIdpInput {
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
   /**
-   * reCAPTCHA score the caller verified for this click (recaptchaObserve), never a client value.
-   * Carried signed through the round trip; attached as session metadata.
+   * reCAPTCHA score the caller verified for this click (recaptchaObserve), never a client value,
+   * or RECAPTCHA_SCORE_UNAVAILABLE. Bound to the new intent in a signed cookie
+   * (signed-recaptcha-score.ts) that the caller must set; attached as session metadata.
    */
   recaptchaScore?: string;
 }
 
 export type StartIdpError = 'IDP_UNAVAILABLE';
 
-export type StartIdpResult = { ok: true; authUrl: string } | { ok: false; error: StartIdpError };
+export type StartIdpResult =
+  | {
+      ok: true;
+      authUrl: string;
+      /** Set-Cookie binding `recaptchaScore` to this intent; the caller adds it to its redirect. */
+      recaptchaCookie?: string;
+    }
+  | { ok: false; error: StartIdpError };
 
 /**
  * Start an external-IdP intent. Builds the success/failure return URLs (threading
@@ -118,7 +127,6 @@ export async function startIdpIntent(
     organization,
     policyOrg,
     deviceTrackingToken,
-    recaptchaScore,
   });
   // Guard the provider call: a ProviderError (Zitadel unavailable / IdP intent rejected) is the
   // designed IDP_UNAVAILABLE result (502 at route), NOT a crash to the error boundary. Unknown
@@ -136,7 +144,30 @@ export async function startIdpIntent(
     return { ok: false, error: 'IDP_UNAVAILABLE' };
   }
   logAuthEvent('idp_start', 'success', { idpId });
-  return { ok: true, authUrl: withLoginHint(result.authUrl, reauthHint) };
+  return {
+    ok: true,
+    authUrl: withLoginHint(result.authUrl, reauthHint),
+    recaptchaCookie: await bindScoreToIntent(idpId, result.authUrl, recaptchaScore),
+  };
+}
+
+/**
+ * Bind the click's reCAPTCHA score to the intent Zitadel just created, whose id is the authUrl's
+ * OAuth `state`. Without an id the score cannot be bound, and the callback treats a new account
+ * as unscored; that is logged so a change in Zitadel's URL shape shows up.
+ */
+async function bindScoreToIntent(
+  idpId: string,
+  authUrl: string,
+  recaptchaScore: string | undefined
+): Promise<string | undefined> {
+  if (!recaptchaScore) return undefined;
+  const intentId = intentIdFromAuthUrl(authUrl);
+  if (!intentId) {
+    logAuthEvent('idp_recaptcha_score', 'failure', { idpId, reason: 'no_intent_id' });
+    return undefined;
+  }
+  return bindRecaptchaScore(intentId, recaptchaScore);
 }
 
 /**

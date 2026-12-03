@@ -72,13 +72,6 @@ export const CallbackQuery = z.object({
   // MaxMind device-fingerprint token captured client-side and threaded through the OAuth
   // round-trip (see idp-return-urls.ts) so it can be attached to the resulting session's metadata.
   deviceTrackingToken: z.string().optional(),
-  // reCAPTCHA score from the IdP button, with its issue time and a detached HMAC over both
-  // (signed-recaptcha-score.ts). Only ever used once readRecaptchaScore accepts it. Deliberately
-  // uncapped HERE: a bad value must cost the score, never fail the parse (and with it the whole
-  // sign-in); readRecaptchaScore bounds the shape of everything it accepts.
-  recaptchaScore: z.string().optional(),
-  recaptchaScoreAt: z.string().optional(),
-  recaptchaScoreSig: z.string().optional(),
 });
 
 /**
@@ -122,29 +115,15 @@ export async function processIdpCallback(
     };
   }
 
-  const {
-    id,
-    token,
-    link,
-    requestId,
-    organization,
-    policyOrg,
-    policyOrgSig,
-    deviceTrackingToken,
-    recaptchaScore: rawRecaptchaScore,
-    recaptchaScoreAt,
-    recaptchaScoreSig,
-  } = parsed.data;
+  const { id, token, link, requestId, organization, policyOrg, policyOrgSig, deviceTrackingToken } =
+    parsed.data;
 
-  // AUTHENTICATE the reCAPTCHA score the start action signed. A sign-in or link keeps only a
-  // score that verifies; a new account (auto-create) gets "0" for anything removed or altered
-  // when reCAPTCHA is configured (callbackRecaptchaScore). Never fails the sign-in — this is a
-  // fraud signal, not a gate.
-  const scoreVerdict = readRecaptchaScore({
-    score: rawRecaptchaScore,
-    issuedAt: recaptchaScoreAt,
-    signature: recaptchaScoreSig,
-  });
+  // AUTHENTICATE the reCAPTCHA score the start action bound to THIS intent
+  // (signed-recaptcha-score.ts). A sign-in or link keeps only a score that verifies; a new
+  // account (auto-create) gets "0" for one that is missing, mis-signed, bound to another intent
+  // or expired when reCAPTCHA is configured (callbackRecaptchaScore). Never fails the sign-in —
+  // this is a fraud signal, not a gate.
+  const scoreVerdict = await readRecaptchaScore(request, id);
   const recaptchaIsConfigured = recaptchaConfigured();
   const recaptchaScore = callbackRecaptchaScore(scoreVerdict, {
     newAccount: false,
@@ -154,7 +133,7 @@ export async function processIdpCallback(
     newAccount: true,
     configured: recaptchaIsConfigured,
   });
-  // Missing params are only suspicious when every start signs them.
+  // A missing cookie is only worth logging when a button could have set one.
   if (!scoreVerdict.ok && (scoreVerdict.reason !== 'absent' || recaptchaIsConfigured)) {
     logAuthEvent('idp_recaptcha_score', 'failure', { reason: scoreVerdict.reason, requestId });
   }

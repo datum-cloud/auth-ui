@@ -4,95 +4,123 @@
 // across the IdP round trip to /sso/:provider/callback, which writes it into the new session's
 // `recaptcha/score` metadata for the fraud service.
 //
-// The success URL travels through the browser and the IdP broker in the open, so a bare score
-// param would let anyone hand the fraud service whatever score they liked. It is therefore
-// SIGNED (signParam, its own purpose tag) together with the time it was issued, and the callback
-// only trusts it if the signature checks out and it is recent. None of this ever fails the
-// sign-in.
+// The score is bound to the ONE Zitadel IdP intent the click started. Zitadel uses the intent id
+// as the OAuth `state` on the authUrl it returns, and appends the same id to the success URL as
+// `id`. The start action reads it off the authUrl and sets a cookie named for that intent,
+// holding the score, its issue time and the intent id, signed with SESSION_SECRET. The callback
+// only trusts the cookie named for its own `id` whose signed intent id matches. A score earned
+// on one sign-up cannot be carried to another, because every sign-up is a new intent.
 //
-// A signature stops a forged score but not a removed one. So when reCAPTCHA is configured every
-// IdP start signs SOMETHING: the score, RECAPTCHA_SCORE_UNAVAILABLE when Google gave none, or
-// RECAPTCHA_SCORE_UNSCORED from a start page that runs no reCAPTCHA. Params that are then
-// missing or fail to verify were removed or altered on the way, and a new account gets "0" for
-// them (callbackRecaptchaScore).
+// A signature stops a forged or moved score but not a removed one. So with reCAPTCHA configured,
+// a NEW account that arrives without a valid cookie for its intent gets "0"
+// (callbackRecaptchaScore), and so does one started from a page that runs no reCAPTCHA, which
+// sets no cookie. RECAPTCHA_SCORE_UNAVAILABLE, bound the same way, marks a click Google gave no
+// score for and leaves the key out. None of this ever fails the sign-in.
+import { env } from '@/server/infra/env.server';
 import { RECAPTCHA_SCORE_UNAVAILABLE } from '@/server/infra/recaptcha.server';
-import { signParam, verifyParam } from '@/server/signed-param';
-
-/** Signed in place of a score when the IdP was started from a page that runs no reCAPTCHA. */
-export const RECAPTCHA_SCORE_UNSCORED = 'unscored';
-
-/** HMAC purpose tag: a signature minted for any other param never validates as this one. */
-export const RECAPTCHA_SCORE_PURPOSE = 'sso.recaptchaScore';
+import { createCookie } from 'react-router';
 
 /**
- * How long a signed score stays usable. Long enough for a slow IdP login (2FA, account picker),
- * short enough that a lifted URL is not a lasting way to hand out a good score.
+ * How long a bound score stays usable. Long enough for a slow IdP login (2FA, account picker);
+ * the intent binding, not this, is what stops reuse.
  */
 export const RECAPTCHA_SCORE_MAX_AGE_MS = 30 * 60 * 1000;
 
 /** Small allowance for clock skew between pods for an issue time in the future. */
 const FUTURE_SKEW_MS = 60 * 1000;
 
-/** The query params on the IdP success URL. */
-export const RECAPTCHA_SCORE_PARAM = 'recaptchaScore';
-export const RECAPTCHA_SCORE_AT_PARAM = 'recaptchaScoreAt';
-export const RECAPTCHA_SCORE_SIG_PARAM = 'recaptchaScoreSig';
+// Zitadel ids are numeric; anything outside this shape is not one, and never names a cookie.
+const INTENT_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
 
-// What recaptchaMetadataScore emits ("0", "1", or a decimal in between), or one of the markers.
-const SCORE_SHAPE = /^((0|1)(\.\d{1,17})?|unavailable|unscored)$/;
+// What recaptchaMetadataScore emits ("0", "1", or a decimal in between), or the unavailable marker.
+const SCORE_SHAPE = /^((0|1)(\.\d{1,17})?|unavailable)$/;
 
-function signedValue(score: string, issuedAtMs: number): string {
-  return `${score}|${issuedAtMs}`;
+const COOKIE_PREFIX = 'idp-recaptcha-';
+
+type BoundScore = { score: string; issuedAt: number; intentId: string };
+
+function scoreCookie(intentId: string) {
+  return createCookie(`${COOKIE_PREFIX}${intentId}`, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/id',
+    secure: env.NODE_ENV === 'production',
+    secrets: [env.SESSION_SECRET],
+    maxAge: RECAPTCHA_SCORE_MAX_AGE_MS / 1000,
+  });
 }
 
-/** The three params that carry `score`, issued now. */
-export function signRecaptchaScore(
+/** The intent id Zitadel put on an IdP authUrl as the OAuth `state`, if it has a usable one. */
+export function intentIdFromAuthUrl(authUrl: string): string | undefined {
+  try {
+    const state = new URL(authUrl).searchParams.get('state');
+    return state && INTENT_ID_SHAPE.test(state) ? state : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The Set-Cookie that binds `score` to the intent `intentId`, issued now. */
+export async function bindRecaptchaScore(
+  intentId: string,
   score: string,
   nowMs: number = Date.now()
-): Record<string, string> {
-  return {
-    [RECAPTCHA_SCORE_PARAM]: score,
-    [RECAPTCHA_SCORE_AT_PARAM]: String(nowMs),
-    [RECAPTCHA_SCORE_SIG_PARAM]: signParam(RECAPTCHA_SCORE_PURPOSE, signedValue(score, nowMs)),
-  };
+): Promise<string> {
+  const value: BoundScore = { score, issuedAt: nowMs, intentId };
+  return scoreCookie(intentId).serialize(value);
 }
 
 export type SignedScoreVerdict =
-  | { ok: true; score: string }
-  | { ok: false; reason: 'absent' | 'invalid_signature' | 'expired' | 'malformed' };
+  { ok: true; score: string } | { ok: false; reason: 'absent' | 'invalid' | 'expired' };
 
-/** The score from the callback's params, only if this deployment signed it recently. */
-export function readRecaptchaScore(
-  params: { score?: string; issuedAt?: string; signature?: string },
+function isBoundScore(value: unknown): value is BoundScore {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.score === 'string' &&
+    typeof v.intentId === 'string' &&
+    typeof v.issuedAt === 'number' &&
+    Number.isFinite(v.issuedAt)
+  );
+}
+
+/** The score bound to `intentId`, only if this deployment bound it to that intent recently. */
+export async function readRecaptchaScore(
+  request: Request,
+  intentId: string,
   nowMs: number = Date.now()
-): SignedScoreVerdict {
-  const { score, issuedAt, signature } = params;
-  if (!score && !issuedAt && !signature) return { ok: false, reason: 'absent' };
-  if (!score || !issuedAt || !SCORE_SHAPE.test(score) || !/^\d{1,16}$/.test(issuedAt)) {
-    return { ok: false, reason: 'malformed' };
+): Promise<SignedScoreVerdict> {
+  const header = request.headers.get('cookie');
+  const name = `${COOKIE_PREFIX}${intentId}`;
+  if (
+    !INTENT_ID_SHAPE.test(intentId) ||
+    !header?.split(/;\s*/).some((part) => part.startsWith(`${name}=`))
+  ) {
+    return { ok: false, reason: 'absent' };
   }
-  const issuedAtMs = Number(issuedAt);
-  if (!verifyParam(RECAPTCHA_SCORE_PURPOSE, signedValue(score, issuedAtMs), signature)) {
-    return { ok: false, reason: 'invalid_signature' };
+  // parse returns null for a bad signature.
+  const value: unknown = await scoreCookie(intentId).parse(header);
+  if (!isBoundScore(value) || value.intentId !== intentId || !SCORE_SHAPE.test(value.score)) {
+    return { ok: false, reason: 'invalid' };
   }
-  const age = nowMs - issuedAtMs;
+  const age = nowMs - value.issuedAt;
   if (age > RECAPTCHA_SCORE_MAX_AGE_MS || age < -FUTURE_SKEW_MS) {
     return { ok: false, reason: 'expired' };
   }
-  return { ok: true, score };
+  return { ok: true, score: value.score };
 }
 
 /**
  * The value the callback writes to the session's `recaptcha/score` key, from the verdict on its
- * params. undefined leaves the key out.
+ * intent's cookie. undefined leaves the key out.
  *
  * - A verified score is written as is, on every kind of callback.
  * - RECAPTCHA_SCORE_UNAVAILABLE is left out: Google could not say, which says nothing about the
  *   person.
- * - With reCAPTCHA configured, a NEW account gets "0" for params that are missing, malformed,
- *   mis-signed or expired, and for RECAPTCHA_SCORE_UNSCORED. Otherwise a bot whose button
- *   score was low could strip the params, or start from a page with no reCAPTCHA, and leave the
- *   fraud service with no score at all.
+ * - With reCAPTCHA configured, a NEW account gets "0" when the cookie is missing, mis-signed,
+ *   bound to another intent or expired. Otherwise a bot whose button score was low could drop
+ *   the cookie, or start from a page with no reCAPTCHA, and leave the fraud service with no
+ *   score at all.
  * - A sign-in or link of an existing account was scored when the account was created, so it
  *   only ever carries a score that verifies.
  */
@@ -100,9 +128,7 @@ export function callbackRecaptchaScore(
   verdict: SignedScoreVerdict,
   opts: { newAccount: boolean; configured: boolean }
 ): string | undefined {
-  const failClosed = opts.newAccount && opts.configured;
-  if (!verdict.ok) return failClosed ? '0' : undefined;
+  if (!verdict.ok) return opts.newAccount && opts.configured ? '0' : undefined;
   if (verdict.score === RECAPTCHA_SCORE_UNAVAILABLE) return undefined;
-  if (verdict.score === RECAPTCHA_SCORE_UNSCORED) return failClosed ? '0' : undefined;
   return verdict.score;
 }

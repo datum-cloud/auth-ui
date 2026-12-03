@@ -160,13 +160,14 @@ export interface RequestSpec {
    */
   tamperPolicyOrg?: string;
   /**
-   * Append the signed reCAPTCHA score params (recaptchaScore / recaptchaScoreAt /
-   * recaptchaScoreSig) the START side would have minted, via the REAL signRecaptchaScore.
-   * `ageMs` back-dates the issue time to exercise expiry.
+   * Send the cookie a REAL IdP button start would have set, binding `score` to `intentId` via the
+   * real bindRecaptchaScore. `ageMs` back-dates the issue time to exercise expiry. `renameTo`
+   * sends that same signed value under ANOTHER intent's cookie name: a score lifted from one
+   * sign-up and replayed against another.
    */
-  signRecaptchaScore?: { score: string; ageMs?: number };
-  /** Applied AFTER `signRecaptchaScore`: swap the score while keeping its signature. */
-  tamperRecaptchaScore?: string;
+  recaptchaScoreCookie?: { intentId: string; score: string; ageMs?: number; renameTo?: string };
+  /** Raw `name=value` cookies appended as is, e.g. a Set-Cookie captured from a start response. */
+  rawCookies?: string[];
 }
 
 /** A serializable IdP intent, injected via the SSO callback's `retrieveIdpIntent` DI seam.

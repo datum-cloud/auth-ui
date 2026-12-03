@@ -171,8 +171,12 @@ export async function action({ request }: ActionFunctionArgs) {
     });
     if (!result.ok) return data({ error: result.error }, { status: 502 });
     // The authUrl is the provider's IdP-start URL; requestId + organization are threaded
-    // via the IdP success URL (built inside the service), not here.
-    return redirect(result.authUrl);
+    // via the IdP success URL (built inside the service), not here. The cookie binds the
+    // button's score to this intent for the callback.
+    return redirect(
+      result.authUrl,
+      result.recaptchaCookie ? { headers: { 'set-cookie': result.recaptchaCookie } } : undefined
+    );
   }
 
   // Email-link branch — resolve the user + create the ceremony session, then redirect

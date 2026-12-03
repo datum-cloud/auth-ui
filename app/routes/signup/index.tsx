@@ -149,7 +149,13 @@ export async function action({ request }: ActionFunctionArgs) {
       const decision = decideSignupIdpIntent(result);
       switch (decision.kind) {
         case 'redirect':
-          return redirect(decision.path);
+          // The cookie binds the button's score to this intent for the callback.
+          return redirect(
+            decision.path,
+            result.ok && result.recaptchaCookie
+              ? { headers: { 'set-cookie': result.recaptchaCookie } }
+              : undefined
+          );
         case 'error':
           return data({ error: decision.error }, { status: 502 });
       }

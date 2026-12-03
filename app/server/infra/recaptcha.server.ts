@@ -203,8 +203,8 @@ export async function recaptchaRejects(token: string, expectedAction: string): P
  * action must not be in SCORE_ENFORCED_ACTIONS, so even the logged decision reads `pass`.
  *
  * When reCAPTCHA is configured but Google gave no score, it returns RECAPTCHA_SCORE_UNAVAILABLE
- * rather than undefined, so the IdP callback can tell "Google could not say" apart from params
- * that were stripped on the way (signed-recaptcha-score.ts).
+ * rather than undefined, so the IdP callback can tell "Google could not say" apart from a score
+ * cookie that was dropped on the way (signed-recaptcha-score.ts).
  */
 export async function recaptchaObserve(
   token: string,

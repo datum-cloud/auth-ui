@@ -31,7 +31,7 @@ describe('/sso/link loader', () => {
     }).then((v) => {
       expect(v.ok, v.error).to.equal(true);
       expect(v.response?.status).to.equal(302);
-      expect(v.response?.location).to.equal('https://idp.test/authorize?idp=idp-g');
+      expect(v.response?.location).to.match(/^https:\/\/idp\.test\/authorize\?idp=idp-g&state=/);
       // The intent returns to the LINK variant of the callback, not the sign-in one.
       const [idpId, urls] = (v.calls?.startIdpIntent?.[0] ?? []) as [string, { success: string }];
       expect(idpId).to.equal('idp-g');

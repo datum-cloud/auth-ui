@@ -1,5 +1,6 @@
 // cypress/component/routes/signup/recaptcha-gate.cy.ts
 import { callService } from '../../../support/node/call-service';
+import { boundScoreCookie } from '../../../support/recaptcha-score-cookie';
 
 const URL = 'http://localhost/id/signup';
 
@@ -231,8 +232,7 @@ describe('signup reCAPTCHA gate', () => {
       expect(scored?.action).to.equal('signup_idp');
       expect(scored?.verdict).to.equal('invalid');
       expect(scored?.reason).to.equal('no-token');
-      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
-      expect(new globalThis.URL(urls.success).searchParams.get('recaptchaScore')).to.equal('0');
+      expect(boundScoreCookie(v)?.score).to.equal('0');
     });
   });
 
@@ -260,13 +260,12 @@ describe('signup reCAPTCHA gate', () => {
     });
     idp({ recaptchaFetch: { reject: true } }).then((v) => {
       expect(v.response?.status, 'a Google outage still redirects').to.equal(302);
-      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
-      // No verdict, no score: the key is left out rather than written as "0".
-      expect(new globalThis.URL(urls.success).searchParams.has('recaptchaScore')).to.equal(false);
+      // No verdict, no score: the callback leaves the key out rather than writing "0".
+      expect(boundScoreCookie(v)?.score).to.equal('unavailable');
     });
   });
 
-  it('intent=idp records a valid score and carries it, signed, on the IdP success URL', () => {
+  it('intent=idp records a valid score and binds it to the new intent in a signed cookie', () => {
     callService({
       fn: 'signupIndexAction',
       env: RECAPTCHA_ENV,
@@ -285,12 +284,14 @@ describe('signup reCAPTCHA gate', () => {
       expect(scored?.score).to.equal(0.9);
       expect(scored?.band).to.equal('gte07');
 
+      const bound = boundScoreCookie(v);
+      expect(bound?.score).to.equal('0.9');
+      expect(bound?.intentId, 'signed for the intent the redirect starts').to.equal(
+        bound?.stateIntentId
+      );
+      expect(bound?.cookieIntentId).to.equal(bound?.stateIntentId);
       const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string; failure: string };
-      const success = new globalThis.URL(urls.success).searchParams;
-      expect(success.get('recaptchaScore')).to.equal('0.9');
-      expect(success.get('recaptchaScoreAt')).to.match(/^\d+$/);
-      expect(success.get('recaptchaScoreSig')).to.be.a('string').and.not.be.empty;
-      expect(urls.failure, 'success-path only').to.not.include('recaptchaScore');
+      expect(urls.success, 'never on the URL').to.not.include('recaptchaScore');
     });
   });
 
@@ -302,8 +303,7 @@ describe('signup reCAPTCHA gate', () => {
     }).then((v) => {
       expect(v.response?.status).to.equal(302);
       expect(scoredEvent(v)).to.equal(undefined);
-      const urls = v.calls?.startIdpIntent?.[0]?.[1] as { success: string };
-      expect(urls.success).to.not.include('recaptchaScore');
+      expect(boundScoreCookie(v)).to.equal(undefined);
     });
   });
 
