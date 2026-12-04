@@ -7,8 +7,8 @@ import { assetUrl, darkAssetUrl } from '@/utils/asset-url';
 import { Button } from '@datum-cloud/datum-ui/button';
 import { cn } from '@datum-cloud/datum-ui/utils';
 import { Trans } from '@lingui/react/macro';
-import { useEffect, useState } from 'react';
-import { Form as RRForm } from 'react-router';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Form as RRForm, useSubmit } from 'react-router';
 
 // The IdP sign-in/sign-up button list shared by /login and /signup: one POST form per
 // IdP carrying the csrf + ceremony identity inputs, intent=idp, and the idp id. The two
@@ -25,6 +25,13 @@ export interface IdpButtonListProps {
   lastUsedLogin?: string | null;
   /** Force-disable every row regardless of submittingIdpId (e.g. a sibling ceremony is busy). */
   disabled?: boolean;
+  /**
+   * Mints a reCAPTCHA token for this page's IdP action (useRecaptcha's minter bound to e.g.
+   * 'signup_idp'). When set, a click mints at submit and posts it as `recaptchaToken`; the server
+   * only SCORES it for the fraud service and never gates the redirect on it. Leave it undefined
+   * when reCAPTCHA is unconfigured: the forms then submit natively, exactly as before.
+   */
+  mintRecaptchaToken?: () => Promise<string | undefined>;
 }
 
 export function IdpButtonList({
@@ -36,6 +43,7 @@ export function IdpButtonList({
   relative = false,
   lastUsedLogin,
   disabled = false,
+  mintRecaptchaToken,
 }: IdpButtonListProps): React.JSX.Element {
   // MaxMind mirrors the captured device-fingerprint token into sessionStorage asynchronously
   // (see modules/fraud/maxmind-tracker) — read it client-side only (post-mount) so SSR and the
@@ -46,12 +54,36 @@ export function IdpButtonList({
     setDeviceTrackingToken(readMaxMindTrackingToken());
   }, []);
 
+  // Mint-at-submit, same pattern as /signup's identifier form: intercept the submit EVENT,
+  // snapshot the form, mint (the minter never throws and gives up after a few seconds), then
+  // submit. A failed mint still submits — with an empty token, which the server scores "0"
+  // without ever blocking the redirect. The ref guards double clicks during the mint window,
+  // which navigation.state does not cover.
+  const submit = useSubmit();
+  const mintInFlight = useRef(false);
+  const [mintingIdpId, setMintingIdpId] = useState<string | null>(null);
+  async function handleSubmit(event: FormEvent<HTMLFormElement>, idpId: string) {
+    if (!mintRecaptchaToken) return; // unconfigured: let the form submit natively
+    event.preventDefault();
+    if (mintInFlight.current) return;
+    mintInFlight.current = true;
+    setMintingIdpId(idpId);
+    try {
+      const formData = new FormData(event.currentTarget);
+      formData.set('recaptchaToken', (await mintRecaptchaToken()) ?? '');
+      submit(formData, { method: 'post' });
+    } finally {
+      mintInFlight.current = false;
+      setMintingIdpId(null);
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3">
       {idps.map((idp) => {
         const mark = `/images/idps/${idp.name.toLowerCase().replace(/\s+/g, '-')}.png`;
         return (
-          <RRForm key={idp.id} method="post">
+          <RRForm key={idp.id} method="post" onSubmit={(e) => handleSubmit(e, idp.id)}>
             <AuthFormFields csrf={csrf} requestId={requestId} organization={organization} />
             <input type="hidden" name="intent" value="idp" />
             <input type="hidden" name="idpId" value={idp.id} />
@@ -65,8 +97,8 @@ export function IdpButtonList({
               theme="outline"
               block
               htmlType="submit"
-              loading={submittingIdpId === idp.id}
-              disabled={disabled}
+              loading={submittingIdpId === idp.id || mintingIdpId === idp.id}
+              disabled={disabled || mintingIdpId !== null}
               iconPosition="left"
               icon={
                 // Span wrapper keeps the Button's `icon` slot a single element; the optimistic

@@ -426,3 +426,47 @@ describe('ZitadelAuthProvider — cross-device session methods', () => {
     expect(captured).to.not.have.property('sessionToken');
   });
 });
+
+describe('ZitadelAuthProvider — user metadata', () => {
+  it('setUserMetadata sends each key as UTF-8 bytes and skips the RPC when there is nothing to write', async () => {
+    const calls: Array<{ userId: string; metadata: Array<{ key: string; value: Uint8Array }> }> =
+      [];
+    stubClient({
+      setUserMetadata: async (req: (typeof calls)[number]) => {
+        calls.push(req);
+        return {};
+      },
+    });
+
+    await provider().setUserMetadata('u1', { 'signup/a': 'tok', 'signup/b': '0.9' });
+    await provider().setUserMetadata('u1', {});
+
+    expect(calls).to.have.length(1);
+    expect(calls[0].userId).to.equal('u1');
+    expect(calls[0].metadata.map((m) => [m.key, new TextDecoder().decode(m.value)])).to.deep.equal([
+      ['signup/a', 'tok'],
+      ['signup/b', '0.9'],
+    ]);
+  });
+
+  it('getUserMetadata filters by key prefix and decodes the values', async () => {
+    const requests: Array<{ filters: Array<{ filter: { value: { key: string } } }> }> = [];
+    stubClient({
+      listUserMetadata: async (req: (typeof requests)[number]) => {
+        requests.push(req);
+        return {
+          metadata: [
+            { key: 'signup/a', value: new TextEncoder().encode('tok') },
+            { key: 'signup/b', value: new TextEncoder().encode('0.9') },
+          ],
+        };
+      },
+    });
+
+    expect(await provider().getUserMetadata('u1', 'signup/')).to.deep.equal({
+      'signup/a': 'tok',
+      'signup/b': '0.9',
+    });
+    expect(requests[0].filters[0].filter.value.key).to.equal('signup/');
+  });
+});

@@ -42,6 +42,109 @@ import { realSleep, type Sleep } from '@/server/timing';
  */
 export const MAXMIND_TRACKING_TOKEN_METADATA_KEY = 'maxmind/tracking-token';
 
+/**
+ * Zitadel session-metadata key for the server-verified reCAPTCHA v3 score. This string is a
+ * HARD CONTRACT with the Go backend: auth-provider-zitadel reads this exact key and mirrors it
+ * to the milo annotation `iam.miloapis.com/recaptcha-score`, which the fraud service consumes.
+ * The backend allowlists metadata keys — keep this in sync with the Go-side
+ * metadataAnnotationKeys allowlist or the score is silently dropped.
+ *
+ * The value is only ever recaptchaMetadataScore's output for a token THIS server verified (a
+ * decimal string, "0" for an invalid token), never anything the browser sent.
+ */
+export const RECAPTCHA_SCORE_METADATA_KEY = 'recaptcha/score';
+
+/**
+ * Session metadata key for the reCAPTCHA score of a LOGIN (a Google/GitHub sign-in or link of an
+ * existing account). Kept apart from RECAPTCHA_SCORE_METADATA_KEY on purpose: the fraud service
+ * reads `recaptcha/score` from the user's newest session that has it, so a later login written
+ * there would replace the sign-up signal. auth-provider-zitadel does not copy this key.
+ */
+export const RECAPTCHA_LOGIN_SCORE_METADATA_KEY = 'recaptcha/login-score';
+
+/**
+ * Zitadel USER-metadata keys that carry the email/passkey sign-up's fraud signals from the
+ * identifier POST (where they are known) to the session minted later, on the email-link click or
+ * code entry (completeEmailLinkSignup). Server-side, so the score never rides in the emailed
+ * link. Internal to auth-ui: nothing downstream reads these.
+ */
+export const SIGNUP_USER_METADATA_PREFIX = 'signup/';
+export const SIGNUP_TRACKING_TOKEN_USER_METADATA_KEY = 'signup/maxmind-tracking-token';
+export const SIGNUP_RECAPTCHA_SCORE_USER_METADATA_KEY = 'signup/recaptcha-score';
+
+/** The fraud signals a new session carries for the fraud service. */
+export interface FraudSignals {
+  /** MaxMind device-fingerprint token captured client-side. */
+  deviceTrackingToken?: string;
+  /**
+   * Server-verified reCAPTCHA score of the SIGN-UP that created the account
+   * (recaptchaMetadataScore). Never a client value.
+   */
+  recaptchaScore?: string;
+  /** Server-verified reCAPTCHA score of a login by an existing account. Never a client value. */
+  recaptchaLoginScore?: string;
+}
+
+/** CreateSession metadata for the fraud signals; undefined when there are none. */
+export function fraudSessionMetadata(signals: FraudSignals): Record<string, string> | undefined {
+  const metadata: Record<string, string> = {};
+  if (signals.deviceTrackingToken) {
+    metadata[MAXMIND_TRACKING_TOKEN_METADATA_KEY] = signals.deviceTrackingToken;
+  }
+  if (signals.recaptchaScore) metadata[RECAPTCHA_SCORE_METADATA_KEY] = signals.recaptchaScore;
+  if (signals.recaptchaLoginScore) {
+    metadata[RECAPTCHA_LOGIN_SCORE_METADATA_KEY] = signals.recaptchaLoginScore;
+  }
+  return Object.keys(metadata).length > 0 ? metadata : undefined;
+}
+
+/**
+ * Store the sign-up's fraud signals on the just-registered user. Best-effort: a failed write is
+ * logged and the sign-up carries on — the session simply goes without them.
+ */
+async function storeSignupSignals(
+  provider: AuthProvider,
+  userId: string,
+  signals: FraudSignals
+): Promise<void> {
+  const metadata: Record<string, string> = {};
+  if (signals.deviceTrackingToken) {
+    metadata[SIGNUP_TRACKING_TOKEN_USER_METADATA_KEY] = signals.deviceTrackingToken;
+  }
+  if (signals.recaptchaScore) {
+    metadata[SIGNUP_RECAPTCHA_SCORE_USER_METADATA_KEY] = signals.recaptchaScore;
+  }
+  if (Object.keys(metadata).length === 0) return;
+  try {
+    await provider.setUserMetadata(userId, metadata);
+  } catch (error) {
+    logAuthEvent('signup_signals_stored', 'failure', {
+      userId,
+      reason: error instanceof ProviderError ? error.code : 'UNKNOWN',
+    });
+  }
+}
+
+/**
+ * Read back what storeSignupSignals wrote. Best-effort: a failed read is logged and returns no
+ * signals, so sign-in never fails over them.
+ */
+async function loadSignupSignals(provider: AuthProvider, userId: string): Promise<FraudSignals> {
+  try {
+    const stored = await provider.getUserMetadata(userId, SIGNUP_USER_METADATA_PREFIX);
+    return {
+      deviceTrackingToken: stored[SIGNUP_TRACKING_TOKEN_USER_METADATA_KEY] || undefined,
+      recaptchaScore: stored[SIGNUP_RECAPTCHA_SCORE_USER_METADATA_KEY] || undefined,
+    };
+  } catch (error) {
+    logAuthEvent('signup_signals_loaded', 'failure', {
+      userId,
+      reason: error instanceof ProviderError ? error.code : 'UNKNOWN',
+    });
+    return {};
+  }
+}
+
 // ── shared result shapes ──────────────────────────────────────────────────────
 
 /**
@@ -99,6 +202,11 @@ export interface SignupIdpLinkInput {
   emailVerified?: boolean;
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
+  /**
+   * Server-verified reCAPTCHA score from the IdP button, bound to the IdP intent in a signed
+   * cookie (signed-recaptcha-score.ts); attached as session metadata.
+   */
+  recaptchaScore?: string;
   /** Zitadel session userAgent metadata (Device/Location in cloud-portal). */
   userAgent?: SessionOpts['userAgent'];
 }
@@ -136,9 +244,10 @@ export async function registerAndLinkIdp(
     emailVerified: input.emailVerified ?? false,
   });
   await provider.addIdpLink(user.id, idpLink);
-  const sessionMetadata = input.deviceTrackingToken
-    ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: input.deviceTrackingToken }
-    : undefined;
+  const sessionMetadata = fraudSessionMetadata({
+    deviceTrackingToken: input.deviceTrackingToken,
+    recaptchaScore: input.recaptchaScore,
+  });
   const session = await provider.createSession(
     { idpIntent: { idpIntentId: input.idpIntentId, idpIntentToken: input.idpIntentToken } },
     { orgId: registrationOrg, requestId, userId: user.id, metadata: sessionMetadata, userAgent }
@@ -251,9 +360,7 @@ async function runEnumerationSafeRegister(
   }
 ): Promise<SignupSentWithSessionResult | SignupSentResult | SignupRedirectResult> {
   const { email, organization, requestId, deviceTrackingToken, userAgent } = cfg;
-  const sessionMetadata = deviceTrackingToken
-    ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: deviceTrackingToken }
-    : undefined;
+  const sessionMetadata = fraudSessionMetadata({ deviceTrackingToken });
 
   const persistSession = async (user: RegisteredUser): Promise<SessionEntry[]> => {
     const session = await provider.createSession(
@@ -459,6 +566,10 @@ export interface EmailLinkSignupInput {
    * Host-header email-link injection.
    */
   origin: string;
+  /** MaxMind device-fingerprint token from the identifier form. Stored on the new user. */
+  deviceTrackingToken?: string;
+  /** reCAPTCHA score this request verified (recaptchaGate). Stored on the new user. */
+  recaptchaScore?: string;
 }
 
 /**
@@ -477,7 +588,16 @@ export async function registerEmailLinkSignup(
   provider: AuthProvider,
   input: EmailLinkSignupInput
 ): Promise<SignupSentResult> {
-  const { email, firstName, lastName, organization, requestId, origin } = input;
+  const {
+    email,
+    firstName,
+    lastName,
+    organization,
+    requestId,
+    origin,
+    deviceTrackingToken,
+    recaptchaScore,
+  } = input;
   // Resolve the effective registration org — org-first (explicit orgId from the ceremony URL),
   // then ZITADEL_DEFAULT_ORG_ID env pin, then the provider's instance Default Organization.
   // Raw `organization` is undefined on a bare (no ?organization=) flow, causing Zitadel's
@@ -489,10 +609,14 @@ export async function registerEmailLinkSignup(
     // an auth-ui release can land before infra's URL is configured there. Unset MUST mean
     // "behave exactly as before this pipeline existed": ask Zitadel to send its own mail via
     // verifyUrlTemplate, rather than requesting returnCode and delivering the code nowhere.
+    // The session is minted later, on the link click or code entry, so the fraud signals this
+    // request knows are parked on the new user until then (read back in completeEmailLinkSignup).
+    // Only a FRESH account gets them: an ALREADY_EXISTS below never reaches these writes.
+    const signals = { deviceTrackingToken, recaptchaScore };
     if (!env.VERIFICATION_MAIL_URL) {
       // Pre-Task-6 behavior: Zitadel sends its own mail to a link landing on
       // /signup/complete (same destination signupCompleteUrlTemplate always built).
-      await provider.register({
+      const user = await provider.register({
         email,
         firstName,
         lastName,
@@ -503,6 +627,7 @@ export async function registerEmailLinkSignup(
           organization: registrationOrg,
         }),
       });
+      await storeSignupSignals(provider, user.id, signals);
     } else {
       const user = await provider.register({
         email,
@@ -514,6 +639,8 @@ export async function registerEmailLinkSignup(
         // requireVerification arm and resendIfSquatted.
         returnCode: true,
       });
+      // Before the mail goes out, so the link can never be clicked ahead of the write.
+      await storeSignupSignals(provider, user.id, signals);
       if (user.emailCode) {
         // G7: sendVerificationMail NEVER throws and resolves false on a delivery failure — that
         // failure must NOT change the signup response (log-and-continue is the whole contract;
@@ -634,7 +761,11 @@ export interface CompleteEmailLinkInput {
   requestId?: string;
   /** When present, nudge the user toward passkey setup (skippable). */
   next?: 'passkey';
-  /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
+  /**
+   * MaxMind device-fingerprint token from the caller (e.g. a `?deviceTrackingToken` param).
+   * Only a fallback: the token stored on the user at sign-up wins. There is deliberately no
+   * score input — the only score this step trusts is the one stored at sign-up.
+   */
   deviceTrackingToken?: string;
   /** Zitadel session userAgent metadata (Device/Location in cloud-portal). */
   userAgent?: SessionOpts['userAgent'];
@@ -645,7 +776,8 @@ export interface CompleteEmailLinkInput {
  * user clicks the verification link in their email:
  *
  * 1. verifyEmail  — proves the user owns the address
- * 2. addOtpEmail  — enroll the email OTP factor (now allowed, email is verified)
+ * 2. addOtpEmail  — enroll the email OTP factor (now allowed, email is verified), and read the
+ *    fraud signals stored at sign-up
  * 3. createSession / updateSession x2 — self-authenticate via returnCode challenge
  *    (the OTP code is never emailed; the provider returns it in-band)
  * 4. Return a redirect to /setup/passkey (skippable nudge) plus the new session.
@@ -661,13 +793,19 @@ export async function completeEmailLinkSignup(
   // Step 1: verify email ownership using the code from the verification link.
   await provider.verifyEmail(userId, code);
 
-  // Step 2: enroll the email OTP factor (requires verified email — just proven above).
-  await provider.addOtpEmail(userId);
+  // Step 2: enroll the email OTP factor (requires verified email — just proven above). The
+  // fraud signals stored at sign-up are read alongside it — only now, once the code has proven
+  // the caller owns the address. loadSignupSignals never throws.
+  const [, stored] = await Promise.all([
+    provider.addOtpEmail(userId),
+    loadSignupSignals(provider, userId),
+  ]);
 
-  // Step 3a: open a session for this user.
-  const metadata = deviceTrackingToken
-    ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: deviceTrackingToken }
-    : undefined;
+  // Step 3a: open a session for this user, carrying the fraud signals sign-up stored.
+  const metadata = fraudSessionMetadata({
+    deviceTrackingToken: stored.deviceTrackingToken ?? deviceTrackingToken,
+    recaptchaScore: stored.recaptchaScore,
+  });
   const session = await provider.createSession(
     {},
     { orgId: organization, requestId, userId, metadata, userAgent }

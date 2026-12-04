@@ -101,6 +101,12 @@ export class ZitadelAuthProvider implements AuthProvider {
   register(input: RegisterInput): Promise<RegisterResult> {
     return user.register(this.ctx, input);
   }
+  setUserMetadata(userId: string, metadata: Record<string, string>): Promise<void> {
+    return user.setUserMetadata(this.ctx, userId, metadata);
+  }
+  getUserMetadata(userId: string, keyPrefix: string): Promise<Record<string, string>> {
+    return user.getUserMetadata(this.ctx, userId, keyPrefix);
+  }
 
   // password
   sendPasswordReset(userId: string, urlTemplate: string): Promise<void> {

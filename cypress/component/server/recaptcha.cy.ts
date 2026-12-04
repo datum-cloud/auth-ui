@@ -303,3 +303,118 @@ describe('recaptchaRejects — unconfigured keys', () => {
     });
   });
 });
+
+describe('recaptchaMetadataScore — the value the fraud service reads', () => {
+  it('maps each verdict to the recaptcha/score metadata value', () => {
+    callService({
+      fn: 'recaptchaMetadataScore',
+      recaptchaVerdicts: [
+        { outcome: 'valid', score: 0.9, reason: 'ok' },
+        { outcome: 'valid', score: 0.1, reason: 'ok' },
+        { outcome: 'valid', score: 0, reason: 'ok' },
+        { outcome: 'valid', score: 1, reason: 'ok' },
+        { outcome: 'invalid', score: null, reason: 'no-token' },
+        { outcome: 'invalid', score: 0.9, reason: 'rejected' },
+        { outcome: 'invalid', score: 0.9, reason: 'action-mismatch' },
+        { outcome: 'invalid', score: 0.9, reason: 'hostname-mismatch' },
+        { outcome: 'unavailable', score: null, reason: 'transport' },
+        { outcome: 'valid', score: null, reason: 'not-configured' },
+        { outcome: 'valid', score: null, reason: 'ok' },
+      ],
+    }).then((v) => {
+      expect(v.outcome.scores).to.deep.equal([
+        '0.9',
+        '0.1',
+        '0',
+        '1',
+        // Invalid is "0" whatever score Google attached: a token for the wrong action or host
+        // is not this browser's score.
+        '0',
+        '0',
+        '0',
+        '0',
+        // Absent, not "0": an outage or a missing config says nothing about the person.
+        null,
+        null,
+        null,
+      ]);
+    });
+  });
+});
+
+describe('recaptchaGate', () => {
+  it('returns the decision and the score from one verification', () => {
+    callService({
+      fn: 'recaptchaGate',
+      env: RECAPTCHA_ENV,
+      recaptchaInput: { token: 'tok', expectedAction: 'signup' },
+      recaptchaFetch: { body: ok({ score: 0.7 }) },
+    }).then((v) => {
+      expect(v.outcome).to.deep.equal({ rejected: false, metadataScore: '0.7' });
+      expect(v.audit.filter((a) => a.event === 'signup_recaptcha_scored')).to.have.length(1);
+    });
+  });
+
+  it('rejects an invalid token and scores it "0"', () => {
+    callService({
+      fn: 'recaptchaGate',
+      env: RECAPTCHA_ENV,
+      recaptchaInput: { token: '', expectedAction: 'signup' },
+      recaptchaFetch: { body: { success: false } },
+    }).then((v) => {
+      expect(v.outcome).to.deep.equal({ rejected: true, metadataScore: '0' });
+    });
+  });
+
+  it('fails open with no score when Google is unreachable', () => {
+    callService({
+      fn: 'recaptchaGate',
+      env: RECAPTCHA_ENV,
+      recaptchaInput: { token: 'tok', expectedAction: 'signup' },
+      recaptchaFetch: { reject: true },
+    }).then((v) => {
+      expect(v.outcome).to.deep.equal({ rejected: false, metadataScore: null });
+    });
+  });
+
+  it('has no score when unconfigured', () => {
+    callService({
+      fn: 'recaptchaGate',
+      recaptchaInput: { token: 'tok', expectedAction: 'signup' },
+    }).then((v) => {
+      expect(v.outcome).to.deep.equal({ rejected: false, metadataScore: null });
+      expect(v.audit).to.deep.equal([]);
+    });
+  });
+});
+
+describe('recaptchaObserve — the IdP buttons', () => {
+  it('scores and logs the token like the gate does', () => {
+    callService({
+      fn: 'recaptchaObserve',
+      env: RECAPTCHA_ENV,
+      recaptchaInput: { token: 'tok', expectedAction: 'signup_idp' },
+      recaptchaFetch: { body: ok({ action: 'signup_idp', score: 0.3 }) },
+    }).then((v) => {
+      expect(v.outcome.metadataScore).to.equal('0.3');
+      const scored = v.audit.find((a) => a.event === 'signup_recaptcha_scored');
+      expect(scored?.action).to.equal('signup_idp');
+      expect(scored?.verdict).to.equal('valid');
+      expect(scored?.band).to.equal('03to05');
+    });
+  });
+
+  it('never enforces a low score, even with enforcement on', () => {
+    callService({
+      fn: 'recaptchaObserve',
+      env: { ...RECAPTCHA_ENV, RECAPTCHA_MIN_SCORE: '0.5', RECAPTCHA_ENFORCE_SCORE: 'true' },
+      recaptchaInput: { token: 'tok', expectedAction: 'signup_idp' },
+      recaptchaFetch: { body: ok({ action: 'signup_idp', score: 0.1 }) },
+    }).then((v) => {
+      expect(v.outcome.metadataScore).to.equal('0.1');
+      const scored = v.audit.find((a) => a.event === 'signup_recaptcha_scored');
+      // signup_idp is not score-enforced, so a low score is not even a would_reject.
+      expect(scored?.decision).to.equal('pass');
+    });
+  });
+});

@@ -106,6 +106,7 @@ interface Seed {
   idpIntents?: Record<string, IdpIntentResult>; // P4: pre-seeded intent results keyed by intentId
   settingsByOrg?: Record<string, Partial<LoginSettings>>; // P5: per-org setting overrides (e.g. forceMfa)
   orgDomains?: Record<string, string>; // P2 domain discovery: email domain → orgId
+  allowDomainDiscovery?: boolean; // P2 domain discovery: the BASE flag (setAllowDomainDiscovery)
   /**
    * Instance Default Organization id returned by getDefaultOrg (the org-first / default-org
    * fallback). Defaults to a stable fake id ('org-default-fake'); seed `null` to exercise the
@@ -198,6 +199,7 @@ export class FakeAuthProvider implements AuthProvider {
   private readonly registrationDomains = new Map<string, string>();
   private readonly assertionDomains = new Map<string, string>();
   private mfaSkippedAt = new Map<string, string>(); // P5: userId → ISO timestamp of last skip
+  private userMetadata = new Map<string, Record<string, string>>(); // userId → key → value
   private issuedOtpEmailCodes = new Map<string, string>(); // sessionId → returnCode issued for that session
   private deviceAuthSeeds: DeviceAuthSeed[]; // P6
   private samlRequestSeeds: SamlRequestSeed[]; // P6
@@ -238,6 +240,7 @@ export class FakeAuthProvider implements AuthProvider {
     this.idpIntents = seed.idpIntents ?? {}; // P4
     this.settingsByOrg = seed.settingsByOrg ?? {}; // P5
     this.orgDomains = seed.orgDomains ?? {}; // P2 domain discovery
+    this.allowDomainDiscovery = seed.allowDomainDiscovery ?? false;
     // Stable fake default org unless the seed pins one (or `null` for the no-default branch).
     this.defaultOrgId = seed.defaultOrgId !== undefined ? seed.defaultOrgId : 'org-default-fake';
     this.deviceAuthSeeds = seed.deviceAuths ?? []; // P6
@@ -369,6 +372,17 @@ export class FakeAuthProvider implements AuthProvider {
     return input.returnCode && !input.emailVerified ? { ...user, emailCode: code } : user;
   }
 
+  async setUserMetadata(userId: string, metadata: Record<string, string>): Promise<void> {
+    // Merge, like Zitadel's SetUserMetadata: keys not named are left alone.
+    this.userMetadata.set(userId, { ...(this.userMetadata.get(userId) ?? {}), ...metadata });
+  }
+
+  async getUserMetadata(userId: string, keyPrefix: string): Promise<Record<string, string>> {
+    return Object.fromEntries(
+      Object.entries(this.userMetadata.get(userId) ?? {}).filter(([k]) => k.startsWith(keyPrefix))
+    );
+  }
+
   // ─── password ────────────────────────────────────────────────────────────────
 
   async sendPasswordReset(userId: string, _urlTemplate: string): Promise<void> {
@@ -426,6 +440,10 @@ export class FakeAuthProvider implements AuthProvider {
 
   // ─── fake-only inspection helpers (not on AuthProvider interface) ─────────────
 
+  /** Every user's metadata (userId → key → value), for specs to assert on. */
+  allUserMetadata(): Record<string, Record<string, string>> {
+    return Object.fromEntries(this.userMetadata);
+  }
   isEmailVerified(userId: string): boolean {
     return this.emailVerified.get(userId) ?? false;
   }
@@ -681,12 +699,19 @@ export class FakeAuthProvider implements AuthProvider {
 
   // ─── external idp (P4) ───────────────────────────────────────────────────────
 
+  /** Counter behind each fake intent's id. */
+  private idpIntentSeq = 0;
+
   async startIdpIntent(
     idpId: string,
     _urls: { success: string; failure: string }
   ): Promise<{ authUrl?: string; formData?: unknown }> {
-    // Deterministic authUrl — Cypress can assert it contains the idpId (Task 11).
-    return { authUrl: `https://idp.test/authorize?idp=${idpId}` };
+    // Deterministic authUrl — Cypress can assert it contains the idpId (Task 11). Like Zitadel,
+    // the OAuth `state` is the new intent's id (signed-recaptcha-score.ts binds to it).
+    this.idpIntentSeq += 1;
+    return {
+      authUrl: `https://idp.test/authorize?idp=${idpId}&state=fake-intent-${this.idpIntentSeq}`,
+    };
   }
 
   async retrieveIdpIntent(idpIntentId: string, _token: string): Promise<IdpIntentResult> {

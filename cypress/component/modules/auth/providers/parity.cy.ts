@@ -33,6 +33,8 @@ const PORT_METHODS = [
   'getUser',
   'listAuthMethods',
   'register',
+  'setUserMetadata',
+  'getUserMetadata',
   'createSession',
   'getSession',
   'updateSession',

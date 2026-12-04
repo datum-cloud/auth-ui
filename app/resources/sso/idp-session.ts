@@ -20,7 +20,7 @@ import {
 import { checkReauthIntent } from '@/modules/auth/session/reauth-intent';
 import type { Session, User } from '@/modules/auth/types';
 import { authorizeHandbackTarget } from '@/resources/shared/next-step-params';
-import { MAXMIND_TRACKING_TOKEN_METADATA_KEY } from '@/resources/signup/signup.service';
+import { fraudSessionMetadata } from '@/resources/signup/signup.service';
 import { paths } from '@/routes/paths';
 
 // ── Request-scoped provider-read cache ─────────────────────────────
@@ -101,6 +101,11 @@ export interface SignInWithIdpIntentOpts {
   userAgent?: SessionOpts['userAgent'];
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
+  /**
+   * Signature-verified reCAPTCHA score from the IdP button. This is a login by an existing
+   * account, so it is written as `recaptcha/login-score`, never over the sign-up's score.
+   */
+  recaptchaLoginScore?: string;
 }
 
 export interface SignInWithIdpIntentResult {
@@ -129,11 +134,10 @@ export async function signInWithIdpIntent(
     fallbackLoginName,
     userAgent,
     deviceTrackingToken,
+    recaptchaLoginScore,
   } = opts;
 
-  const metadata = deviceTrackingToken
-    ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: deviceTrackingToken }
-    : undefined;
+  const metadata = fraudSessionMetadata({ deviceTrackingToken, recaptchaLoginScore });
   const session = await provider.createSession(
     { idpIntent: { idpIntentId, idpIntentToken } },
     { requestId, orgId: organization, userId, metadata, userAgent }

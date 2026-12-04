@@ -118,6 +118,7 @@ import {
 import { getActiveIdPs } from '@/resources/sso/idp-providers';
 import { idpReturnUrls } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent } from '@/resources/sso/idp-session';
+import { bindRecaptchaScore } from '@/resources/sso/signed-recaptcha-score';
 import { dispatchEmailCode, resendEmailCode, submitEmailCode } from '@/resources/verify';
 import {
   requestPasskeyAttestation,
@@ -180,7 +181,15 @@ import { loader as verifyIndexLoader, action as verifyIndexAction } from '@/rout
 import { providerForRequest } from '@/server/composition';
 import { getCsrfToken, loaderCsrf, assertCsrf, assertCsrfWith } from '@/server/csrf';
 import { _envSchema, env } from '@/server/infra/env.server';
-import { recaptchaRejects, scoreBand, verifyRecaptcha } from '@/server/infra/recaptcha.server';
+import {
+  recaptchaGate,
+  recaptchaMetadataScore,
+  recaptchaObserve,
+  recaptchaRejects,
+  scoreBand,
+  verifyRecaptcha,
+  type RecaptchaVerdict,
+} from '@/server/infra/recaptcha.server';
 import { sendRecoveryMail } from '@/server/infra/recovery-mail.server';
 import { sendVerificationMail } from '@/server/infra/verification-mail.server';
 import {
@@ -513,6 +522,14 @@ async function buildCookieHeader(req: RequestSpec): Promise<string | undefined> 
     parts.push((await serializeLastUsedLogin(req.lastUsedLogin)).split(';')[0]);
   if (req.passkeyHint) parts.push((await serializePasskeyHint(req.passkeyHint)).split(';')[0]);
   if (req.idpAutostart) parts.push((await serializeIdpAutostart(req.idpAutostart)).split(';')[0]);
+  if (req.recaptchaScoreCookie) {
+    const { intentId, score, ageMs = 0, renameTo } = req.recaptchaScoreCookie;
+    const cookie = (await bindRecaptchaScore(intentId, score, Date.now() - ageMs)).split(';')[0];
+    parts.push(
+      renameTo ? cookie.replace(`idp-recaptcha-${intentId}=`, `idp-recaptcha-${renameTo}=`) : cookie
+    );
+  }
+  for (const raw of req.rawCookies ?? []) parts.push(raw.split(';')[0]);
   return parts.length > 0 ? parts.join('; ') : undefined;
 }
 
@@ -739,6 +756,21 @@ function buildProvider(s: Scenario): FakeAuthProvider {
     provider.register = (async () => {
       throw new ProviderError(code, `scripted register ${String(code)}`);
     }) as FakeAuthProvider['register'];
+  }
+  for (const [userId, metadata] of Object.entries(s.userMetadata ?? {})) {
+    void provider.setUserMetadata(userId, metadata);
+  }
+  if (s.setUserMetadataError) {
+    const code = s.setUserMetadataError as ConstructorParameters<typeof ProviderError>[0];
+    provider.setUserMetadata = (async () => {
+      throw new ProviderError(code, `scripted setUserMetadata ${String(code)}`);
+    }) as FakeAuthProvider['setUserMetadata'];
+  }
+  if (s.getUserMetadataError) {
+    const code = s.getUserMetadataError as ConstructorParameters<typeof ProviderError>[0];
+    provider.getUserMetadata = (async () => {
+      throw new ProviderError(code, `scripted getUserMetadata ${String(code)}`);
+    }) as FakeAuthProvider['getUserMetadata'];
   }
   if (s.registerErrorOnce) {
     // Fails the FIRST register() call, then delegates to the REAL fake register() — drives the
@@ -1467,6 +1499,8 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
           organization: i.organization,
           requestId: i.requestId,
           origin: i.origin ?? 'https://auth.datum.net',
+          deviceTrackingToken: i.deviceTrackingToken,
+          recaptchaScore: i.recaptchaScore,
         });
         break;
       }
@@ -1489,6 +1523,8 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
           idpUserId: i.idpUserId,
           idpUserName: i.idpUserName,
           userAgent: i.userAgent as never,
+          deviceTrackingToken: i.deviceTrackingToken,
+          recaptchaScore: i.recaptchaScore,
         });
         break;
       }
@@ -3249,6 +3285,30 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
         break;
       }
 
+      case 'recaptchaGate': {
+        const input = s.recaptchaInput ?? { token: '', expectedAction: 'signup' };
+        const gate = await recaptchaGate(input.token, input.expectedAction);
+        // null, not undefined: the verdict crosses a JSON boundary back to the spec.
+        outcome = { rejected: gate.rejected, metadataScore: gate.metadataScore ?? null };
+        break;
+      }
+
+      case 'recaptchaObserve': {
+        const input = s.recaptchaInput ?? { token: '', expectedAction: 'signup_idp' };
+        const metadataScore = await recaptchaObserve(input.token, input.expectedAction);
+        outcome = { metadataScore: metadataScore ?? null };
+        break;
+      }
+
+      case 'recaptchaMetadataScore': {
+        outcome = {
+          scores: (s.recaptchaVerdicts ?? []).map(
+            (v) => recaptchaMetadataScore(v as RecaptchaVerdict) ?? null
+          ),
+        };
+        break;
+      }
+
       case 'recaptchaScoreBand': {
         outcome = { bands: (s.recaptchaScores ?? []).map((score) => scoreBand(score)) };
         break;
@@ -4255,6 +4315,9 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
   if (s.inspect?.lastCreateSessionFingerprintId) {
     inspect.lastCreateSessionFingerprintId =
       provider.lastCreateSessionOpts?.userAgent?.fingerprintId ?? null;
+  }
+  if (s.inspect?.userMetadata) {
+    inspect.userMetadata = provider.allUserMetadata();
   }
   if (s.inspect?.lastCreateSessionOpts) {
     inspect.lastCreateSessionOpts = provider.lastCreateSessionOpts ?? null;

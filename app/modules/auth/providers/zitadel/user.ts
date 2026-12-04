@@ -1,9 +1,11 @@
-// user capability — findUser, findOrgByDomain, getUser, listAuthMethods, register.
+// user capability — findUser, findOrgByDomain, getUser, listAuthMethods, register,
+// setUserMetadata, getUserMetadata.
 import type { ZitadelCtx } from './context';
 import { toAuthMethods, toRegisterRequest, toRegisterResult, toUser } from './mappers';
 import type { RegisterInput, RegisterResult } from '@/modules/auth/auth-provider';
 import type { AuthMethod, User } from '@/modules/auth/types';
 import { create } from '@zitadel/client';
+import { TextFilterMethod } from '@zitadel/proto/zitadel/filter/v2/filter_pb';
 import { TextQueryMethod } from '@zitadel/proto/zitadel/object/v2/object_pb';
 import {
   OrganizationService,
@@ -14,6 +16,8 @@ import { SearchQuerySchema } from '@zitadel/proto/zitadel/user/v2/query_pb';
 import {
   UserService,
   AddHumanUserRequestSchema,
+  ListUserMetadataRequestSchema,
+  SetUserMetadataRequestSchema,
 } from '@zitadel/proto/zitadel/user/v2/user_service_pb';
 
 // 755-K1: identifier may be an exact Zitadel loginName (most callers — login/mfa/otp/webauthn
@@ -150,5 +154,52 @@ export function register(ctx: ZitadelCtx, input: RegisterInput): Promise<Registe
       orgId: resp.details?.resourceOwner,
       ...(emailCode ? { emailCode } : {}),
     };
+  });
+}
+
+// Same SetUserMetadata call shape mfa.ts uses for the passkey created-at stamp. Zitadel upserts
+// each named key and leaves the others alone.
+export function setUserMetadata(
+  ctx: ZitadelCtx,
+  userId: string,
+  metadata: Record<string, string>
+): Promise<void> {
+  const entries = Object.entries(metadata);
+  if (entries.length === 0) return Promise.resolve();
+  const users = ctx.svc(UserService);
+  const encoder = new TextEncoder();
+  return ctx.call(async () => {
+    const req = create(SetUserMetadataRequestSchema, {
+      userId,
+      metadata: entries.map(([key, value]) => ({ key, value: encoder.encode(value) })),
+    });
+    await users.setUserMetadata(req, {});
+  });
+}
+
+// One page is plenty: callers read a handful of keys under their own prefix.
+export function getUserMetadata(
+  ctx: ZitadelCtx,
+  userId: string,
+  keyPrefix: string
+): Promise<Record<string, string>> {
+  const users = ctx.svc(UserService);
+  const decoder = new TextDecoder();
+  return ctx.call(async () => {
+    const resp = await users.listUserMetadata(
+      create(ListUserMetadataRequestSchema, {
+        userId,
+        filters: [
+          {
+            filter: {
+              case: 'keyFilter',
+              value: { key: keyPrefix, method: TextFilterMethod.STARTS_WITH },
+            },
+          },
+        ],
+      }),
+      {}
+    );
+    return Object.fromEntries((resp.metadata ?? []).map((m) => [m.key, decoder.decode(m.value)]));
   });
 }

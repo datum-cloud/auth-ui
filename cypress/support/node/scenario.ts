@@ -44,6 +44,8 @@ export interface ScenarioSeed {
    * unknown identifier under the org that claims its domain.
    */
   orgDomains?: Record<string, string>;
+  /** The BASE allowDomainDiscovery flag (fake-provider.ts's `allowDomainDiscovery` seed). */
+  allowDomainDiscovery?: boolean;
   /** Instance Default Organization getDefaultOrg returns (org-first fallback). Default
    *  'org-default-fake' in the fake; pass `null` for the "no default org" last-resort branch. */
   defaultOrgId?: string | null;
@@ -159,6 +161,15 @@ export interface RequestSpec {
    * legitimate start and pasted next to a different org — rather than a random digest.
    */
   tamperPolicyOrg?: string;
+  /**
+   * Send the cookie a REAL IdP button start would have set, binding `score` to `intentId` via the
+   * real bindRecaptchaScore. `ageMs` back-dates the issue time to exercise expiry. `renameTo`
+   * sends that same signed value under ANOTHER intent's cookie name: a score lifted from one
+   * sign-up and replayed against another.
+   */
+  recaptchaScoreCookie?: { intentId: string; score: string; ageMs?: number; renameTo?: string };
+  /** Raw `name=value` cookies appended as is, e.g. a Set-Cookie captured from a start response. */
+  rawCookies?: string[];
 }
 
 /** A serializable IdP intent, injected via the SSO callback's `retrieveIdpIntent` DI seam.
@@ -323,6 +334,12 @@ export type ServiceFn =
   | 'recaptchaScoreBand'
   // Drives the real recaptchaRejects gate with `recaptchaInput`; outcome.rejected is its answer.
   | 'recaptchaRejects'
+  // Drives the real recaptchaGate with `recaptchaInput`; outcome is { rejected, metadataScore }.
+  | 'recaptchaGate'
+  // Drives the real observe-only recaptchaObserve; outcome is { metadataScore }.
+  | 'recaptchaObserve'
+  // Maps each of `recaptchaVerdicts` through the real recaptchaMetadataScore.
+  | 'recaptchaMetadataScore'
   // ── routes/login handlers (batch 13b) ────────────────────────────────────────
   // Login route loaders/actions are node-bound: they read a signed `sessions` cookie off a real
   // Request (Cookie header blocked by Fetch spec in the browser), and some need the signed
@@ -459,6 +476,12 @@ export interface Scenario {
   addIdpLinkError?: ProviderErrorCode;
   /** register throws ProviderError(code) — auto-create registration-failure reason mapping. */
   registerError?: ProviderErrorCode;
+  /** setUserMetadata throws ProviderError(code) — sign-up must carry on without the signals. */
+  setUserMetadataError?: ProviderErrorCode;
+  /** getUserMetadata throws ProviderError(code) — sign-in must carry on without the signals. */
+  getUserMetadataError?: ProviderErrorCode;
+  /** userId → metadata written through the real setUserMetadata before the call. */
+  userMetadata?: Record<string, Record<string, string>>;
   /** register throws ProviderError(code) on the FIRST call only, then delegates to the real fake
    *  register() — drives the runEnumerationSafeRegister read-after-write retry test ("register
    *  throws transient NOT_FOUND once then succeeds"). */
@@ -560,6 +583,9 @@ export interface Scenario {
     | 'resendEmailCodeWithUrl'
     | 'verifyEmail'
     | 'verifyInvite'
+    // sign-up fraud signals parked on the user
+    | 'setUserMetadata'
+    | 'getUserMetadata'
   >;
   /** Provider state to read back after the call. */
   inspect?: {
@@ -572,6 +598,8 @@ export interface Scenario {
     lastCreateSessionFingerprintId?: boolean;
     /** Read the full lastCreateSessionOpts object (batch 8e: metadata / userAgent assertions). */
     lastCreateSessionOpts?: boolean;
+    /** Read every user's metadata (userId → key → value) after the call. */
+    userMetadata?: boolean;
     /**
      * HMAC round-trip the `sessions` cookie the service WROTE (outcome.setCookie) back into
      * entries, via the REAL cookie module. Lets a spec assert which identity was persisted —
@@ -597,6 +625,8 @@ export interface Scenario {
     organization?: string;
     requestId?: string;
     deviceTrackingToken?: string;
+    /** Server-verified reCAPTCHA metadata score (registerEmailLinkSignup, registerAndLinkIdp). */
+    recaptchaScore?: string;
     userAgent?: unknown;
     // IdP link fields (registerAndLinkIdp)
     idpIntentId?: string;
@@ -923,6 +953,13 @@ export interface Scenario {
   recaptchaInput?: { token: string; expectedAction: string };
   /** Scores fed to the real scoreBand (fn: 'recaptchaScoreBand'); outcome.bands is in order. */
   recaptchaScores?: Array<number | null>;
+  /** Verdicts fed to the real recaptchaMetadataScore (fn: 'recaptchaMetadataScore');
+   *  outcome.scores is in order, with `null` standing in for undefined (JSON has no undefined). */
+  recaptchaVerdicts?: Array<{
+    outcome: 'valid' | 'invalid' | 'unavailable';
+    score: number | null;
+    reason: string;
+  }>;
   /** Stubs `globalThis.fetch` for this scenario's siteverify call. `{ reject: true }` simulates
    *  Google unreachable; `{ body }` simulates a response. Omitted for the not-configured case.
    *  The harness records the request as `outcome.request`, never the secret's value. */

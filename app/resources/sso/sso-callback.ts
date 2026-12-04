@@ -20,7 +20,7 @@ import type { IdpIntentResult } from '@/modules/auth/types';
 import { authorizeHandbackTarget, ssoErrorRedirect } from '@/resources/shared/next-step-params';
 import { resolveOrg } from '@/resources/shared/resolve-org';
 import { registerAndLinkIdp } from '@/resources/signup';
-import { MAXMIND_TRACKING_TOKEN_METADATA_KEY } from '@/resources/signup/signup.service';
+import { fraudSessionMetadata } from '@/resources/signup/signup.service';
 import { deriveIdpProfileName } from '@/resources/sso/derive-idp-name';
 import {
   isAllowlistedIdpEmail,
@@ -29,8 +29,14 @@ import {
 import { decideIdpCallback } from '@/resources/sso/idp-callback';
 import { POLICY_ORG_PURPOSE } from '@/resources/sso/idp-return-urls';
 import { signInWithIdpIntent, requestScopedProviderReads } from '@/resources/sso/idp-session';
+import {
+  callbackRecaptchaScore,
+  clearRecaptchaScore,
+  readRecaptchaScore,
+} from '@/resources/sso/signed-recaptcha-score';
 import type { SsoOutcome } from '@/resources/sso/sso-outcome';
 import { env } from '@/server/infra/env.server';
+import { recaptchaConfigured } from '@/server/infra/recaptcha.server';
 import { logAuthEvent } from '@/server/observability';
 import { verifyParam } from '@/server/signed-param';
 import { getOrCreateFingerprintId, userAgentFromRequest } from '@/server/user-agent';
@@ -85,6 +91,21 @@ export async function processIdpCallback(
   slugParam: string | undefined,
   deps: CallbackLoaderDeps = {}
 ): Promise<SsoOutcome> {
+  const outcome = await resolveIdpCallback(provider, request, slugParam, deps);
+  if (outcome.kind !== 'redirect') return outcome;
+  // The intent's reCAPTCHA score cookie has been read (or never will be): expire it on every
+  // way out, success or error.
+  const intentId = new URL(request.url).searchParams.get('id');
+  const recaptchaClearCookie = await clearRecaptchaScore(request, intentId);
+  return recaptchaClearCookie ? { ...outcome, recaptchaClearCookie } : outcome;
+}
+
+async function resolveIdpCallback(
+  provider: AuthProvider,
+  request: Request,
+  slugParam: string | undefined,
+  deps: CallbackLoaderDeps
+): Promise<SsoOutcome> {
   const url = new URL(request.url);
   const parsed = CallbackQuery.safeParse(Object.fromEntries(url.searchParams));
   const slug = slugParam ?? 'idp';
@@ -115,6 +136,28 @@ export async function processIdpCallback(
 
   const { id, token, link, requestId, organization, policyOrg, policyOrgSig, deviceTrackingToken } =
     parsed.data;
+
+  // AUTHENTICATE the reCAPTCHA score the start action bound to THIS intent
+  // (signed-recaptcha-score.ts). A sign-in or link keeps only a score that verifies; a new
+  // account (auto-create) gets "0" for one that is missing, mis-signed, bound to another intent
+  // or expired when reCAPTCHA is configured (callbackRecaptchaScore). Never fails the sign-in —
+  // this is a fraud signal, not a gate. Only the new account's score is written as
+  // `recaptcha/score`, the sign-up signal the fraud service reads; a sign-in or link of an
+  // existing account writes `recaptcha/login-score`, so it can never replace that signal.
+  const scoreVerdict = await readRecaptchaScore(request, id);
+  const recaptchaIsConfigured = recaptchaConfigured();
+  const loginRecaptchaScore = callbackRecaptchaScore(scoreVerdict, {
+    newAccount: false,
+    configured: recaptchaIsConfigured,
+  });
+  const newAccountRecaptchaScore = callbackRecaptchaScore(scoreVerdict, {
+    newAccount: true,
+    configured: recaptchaIsConfigured,
+  });
+  // A missing cookie is only worth logging when a button could have set one.
+  if (!scoreVerdict.ok && (scoreVerdict.reason !== 'absent' || recaptchaIsConfigured)) {
+    logAuthEvent('idp_recaptcha_score', 'failure', { reason: scoreVerdict.reason, requestId });
+  }
 
   // AUTHENTICATE the policy org before it is allowed to influence anything. An unsigned or
   // mis-signed value is treated as absent — the callback falls back to `organization`, i.e. to
@@ -338,6 +381,7 @@ export async function processIdpCallback(
           fallbackLoginName: intent.information.idpUserName,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
+          recaptchaLoginScore: loginRecaptchaScore,
         }));
       } catch (err) {
         if (err instanceof ProviderError) {
@@ -399,9 +443,10 @@ export async function processIdpCallback(
           }
         }
 
-        const metadata = deviceTrackingToken
-          ? { [MAXMIND_TRACKING_TOKEN_METADATA_KEY]: deviceTrackingToken }
-          : undefined;
+        const metadata = fraudSessionMetadata({
+          deviceTrackingToken,
+          recaptchaLoginScore: loginRecaptchaScore,
+        });
         const session = await provider.createSession(
           { idpIntent: { idpIntentId: id, idpIntentToken: token } },
           {
@@ -520,6 +565,7 @@ export async function processIdpCallback(
           emailVerified: intent.draft?.emailVerified ?? false,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
+          recaptchaScore: newAccountRecaptchaScore,
         });
         // Audit the created account (no email — PII guard). viaDomainAllowlist/aliased are the
         // TEMPORARY ADR 007 fields; they read false everywhere the flag is unset.
