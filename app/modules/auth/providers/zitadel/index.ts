@@ -21,6 +21,7 @@ import type {
   RegisterResult,
   SessionChecks,
   SessionOpts,
+  UpdateSessionOpts,
 } from '@/modules/auth/auth-provider';
 import type {
   AuthMethod,
@@ -148,8 +149,13 @@ export class ZitadelAuthProvider implements AuthProvider {
   getSession(id: string, token: string): Promise<Session | null> {
     return session.getSession(this.ctx, id, token);
   }
-  updateSession(id: string, token: string, checks: SessionChecks): Promise<Session> {
-    return session.updateSession(this.ctx, id, token, checks);
+  updateSession(
+    id: string,
+    token: string,
+    checks: SessionChecks,
+    opts?: UpdateSessionOpts
+  ): Promise<Session> {
+    return session.updateSession(this.ctx, id, token, checks, opts);
   }
   deleteSession(id: string, token: string): Promise<void> {
     return session.deleteSession(this.ctx, id, token);
