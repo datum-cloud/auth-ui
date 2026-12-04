@@ -208,6 +208,7 @@ export const providerRegistry: Record<ProviderMode, (opts: SelectOpts) => AuthPr
     new ZitadelAuthProvider({
       serviceUrl: opts.serviceUrl ?? env.ZITADEL_API_URL,
       serviceToken: opts.serviceToken ?? env.ZITADEL_SERVICE_USER_TOKEN ?? '',
+      sessionIdleLifetimeSeconds: env.SESSION_IDLE_LIFETIME_SECONDS,
     }),
 };
 
