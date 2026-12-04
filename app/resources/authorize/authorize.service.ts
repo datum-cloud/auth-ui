@@ -13,6 +13,7 @@
 // is re-exported through the barrel; the service builds the orchestration around it.
 import type { AuthProvider } from '@/modules/auth/auth-provider';
 import {
+  addSession,
   readSessions,
   mostRecent,
   byId,
@@ -23,11 +24,13 @@ import {
 } from '@/modules/auth/session/cookie';
 import { ProviderError, type Session } from '@/modules/auth/types';
 import {
+  computeSlidingLifetimeSeconds,
   decideAuthorize,
   deriveOrganizationFromScopes,
 } from '@/resources/authorize/authorize-decision';
 import { hasPrimaryFactor, primaryFresh } from '@/resources/shared/lifetimes';
 import { resolveOrg } from '@/resources/shared/resolve-org';
+import { env } from '@/server/infra/env.server';
 import { logAuthEvent } from '@/server/observability';
 import { realSleep, type Sleep } from '@/server/timing';
 import { type AuthErrorCode, providerErrorCode } from '@/utils/errors/auth-error';
@@ -169,7 +172,7 @@ async function freshLoginWindowMs(
  */
 export type AuthorizeOutcome =
   | { kind: 'redirect'; location: string; setCookie?: string }
-  | { kind: 'error-redirect'; code: AuthErrorCode }
+  | { kind: 'error-redirect'; code: AuthErrorCode; setCookie?: string }
   | { kind: 'json'; status: number; body: unknown };
 
 // ── pure helpers ──────────────────────────────────────────────────────────────
@@ -215,7 +218,7 @@ export function outcomeToResponse(outcome: AuthorizeOutcome, url: URL): Response
         ? redirect(outcome.location, { headers: { 'set-cookie': outcome.setCookie } })
         : redirect(outcome.location);
     case 'error-redirect':
-      return errorRedirect(url, outcome.code);
+      return errorRedirect(url, outcome.code, outcome.setCookie);
     case 'json':
       return new Response(JSON.stringify(outcome.body), {
         status: outcome.status,
@@ -227,10 +230,13 @@ export function outcomeToResponse(outcome: AuthorizeOutcome, url: URL): Response
 // Redirect to /id/error with a tamper-proof code (the page maps it to a fixed message). The path
 // is basename-relative — React Router prepends /id. Only the known code is ever in the URL, so the
 // message can no longer be rewritten by the user via free-text query params.
-function errorRedirect(url: URL, code: AuthErrorCode): Response {
+function errorRedirect(url: URL, code: AuthErrorCode, setCookie?: string): Response {
   const target = new URL('/error', url.origin);
   target.searchParams.set('code', code);
-  return redirect(target.pathname + target.search);
+  const location = target.pathname + target.search;
+  return setCookie
+    ? redirect(location, { headers: { 'set-cookie': setCookie } })
+    : redirect(location);
 }
 
 // ── liveness self-heal ─────────────────────────────────────────────────────────
@@ -389,7 +395,8 @@ async function runCallback(
   entry: SessionEntry,
   list: SessionEntry[],
   requestId: string,
-  organization?: string
+  organization?: string,
+  setCookie?: string
 ): Promise<AuthorizeOutcome> {
   try {
     const { callbackUrl } = await provider.createCallback(rawId, {
@@ -398,7 +405,7 @@ async function runCallback(
     });
     // Emit the success audit event after createCallback.
     logAuthEvent('oidc_callback', 'success', { requestId: rawId, sessionId: entry.id });
-    return { kind: 'redirect', location: callbackUrl };
+    return { kind: 'redirect', location: callbackUrl, ...(setCookie ? { setCookie } : {}) };
   } catch (err) {
     const code = err instanceof ProviderError ? err.code : undefined;
     logAuthEvent('oidc_callback', 'failure', {
@@ -413,7 +420,7 @@ async function runCallback(
     if (code && DEAD_CALLBACK_CODES.has(code)) {
       return healStaleEntry(list, entry, requestId, rawId, organization);
     }
-    return { kind: 'error-redirect', code: 'signin_failed' };
+    return { kind: 'error-redirect', code: 'signin_failed', ...(setCookie ? { setCookie } : {}) };
   }
 }
 
@@ -571,6 +578,15 @@ async function resolveOidc(
     if (!decision.params?.sessionId) return { kind: 'error-redirect', code: 'no_session' };
     const entry = byId(list, decision.params.sessionId);
     if (!entry) return { kind: 'error-redirect', code: 'no_session' };
+    // On a slideRetry hop the browser may still carry the losing tab's T1 cookie: the winning
+    // tab's T2 Set-Cookie can land after this redirect is followed. Pruning here would overwrite
+    // the winner's good cookie, so a retry hop never writes the sessions cookie on its way to
+    // /login. A genuinely dead entry is pruned by the next normal /authorize instead.
+    const isSlideRetry = url.searchParams.has('slideRetry');
+    const keepCookieOnRetry = (outcome: AuthorizeOutcome): AuthorizeOutcome =>
+      isSlideRetry && outcome.kind === 'redirect' && outcome.setCookie
+        ? { kind: 'redirect', location: outcome.location }
+        : outcome;
     // Validate liveness BEFORE reuse (same self-heal as the explicit-sessionId path above). No
     // freshness gate here: for prompt=login decideAuthorize returns target '/login', never
     // 'callback', so this branch is unreachable under prompt=login (only none/default reuse).
@@ -583,14 +599,73 @@ async function resolveOidc(
       nowMs,
       organization
     );
-    if ('kind' in healed) return healed;
+    if ('kind' in healed) return keepCookieOnRetry(healed);
     if (organization && isOrgMismatch(healed.session, organization)) {
       return rejectCrossOrgSession(healed.session, entry, requestId, rawId, organization);
     }
     if (!hasPrimaryFactor(healed.session.factors)) {
       return refuseIncompleteSession(entry, requestId, rawId, organization);
     }
-    return runCallback(provider, rawId, entry, list, requestId, organization);
+    // Slide only on the default OIDC reuse path (no prompt / prompt=none); explicit sessionId
+    // hand-backs (select_account / datumctl) and SAML flows keep their current lifetime.
+    const slideSeconds = computeSlidingLifetimeSeconds(
+      healed.session,
+      nowMs,
+      env.SESSION_IDLE_LIFETIME_SECONDS,
+      env.SESSION_MAX_LIFETIME_SECONDS
+    );
+    if (slideSeconds === 0) {
+      return healStaleEntry(list, entry, requestId, rawId, organization);
+    }
+    if (slideSeconds !== null && slideSeconds > 0) {
+      try {
+        const extended = await provider.updateSession(
+          entry.id,
+          entry.token,
+          {},
+          { lifetimeSeconds: slideSeconds }
+        );
+        const updatedEntry: SessionEntry = {
+          ...entry,
+          token: extended.token,
+          changeTs: extended.changedAt || entry.changeTs,
+          expirationTs: extended.expiresAt || entry.expirationTs,
+        };
+        const updatedList = addSession(list, updatedEntry);
+        const setCookie = await serializeSessions(updatedList);
+        return runCallback(
+          provider,
+          rawId,
+          updatedEntry,
+          updatedList,
+          requestId,
+          organization,
+          setCookie
+        );
+      } catch (err) {
+        const code = err instanceof ProviderError ? err.code : undefined;
+        logAuthEvent('session_slide', 'failure', {
+          requestId: rawId,
+          sessionId: entry.id,
+          code: code ?? 'UNKNOWN',
+        });
+        if (code && DEAD_SESSION_CODES.has(code)) {
+          // A concurrent tab likely rotated T1 -> T2 first. Redirect back once without
+          // Set-Cookie so the browser re-enters /authorize with the winning tab's newer cookie.
+          // If the retry is rejected too, re-prompt /login WITHOUT pruning: the winner's T2
+          // cookie may still be in flight, and a prune here would overwrite it.
+          if (!isSlideRetry) {
+            const retryParams = new URLSearchParams(url.searchParams);
+            retryParams.set('slideRetry', '1');
+            return { kind: 'redirect', location: `/authorize?${retryParams}` };
+          }
+          return { kind: 'redirect', location: loginRedirect(requestId, organization) };
+        }
+      }
+    }
+    return keepCookieOnRetry(
+      await runCallback(provider, rawId, entry, list, requestId, organization)
+    );
   }
   if (decision.target === 'error') {
     if (decision.error === 'NO_ACTIVE_SESSION') {

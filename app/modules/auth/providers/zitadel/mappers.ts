@@ -217,6 +217,7 @@ export function toSession(
       otpSms?: { verifiedAt?: unknown };
       otpEmail?: { verifiedAt?: unknown };
     };
+    creationDate?: unknown;
     expirationDate?: unknown;
     changeDate?: unknown;
   },
@@ -279,6 +280,7 @@ export function toSession(
         userVerified: false,
       },
     },
+    createdAt: proto.creationDate ? tsToIso(proto.creationDate) : undefined,
     expiresAt: proto.expirationDate ? tsToIso(proto.expirationDate) : '',
     changedAt: proto.changeDate ? tsToIso(proto.changeDate) : '',
   };
