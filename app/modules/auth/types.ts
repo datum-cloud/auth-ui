@@ -122,6 +122,7 @@ export interface Session {
   token: string;
   user?: User;
   factors: Factors;
+  createdAt?: string;
   expiresAt: string;
   changedAt: string;
   challenges?: SessionChallenges; // populated by updateSession when checks request a webauthn/otp challenge  // P4

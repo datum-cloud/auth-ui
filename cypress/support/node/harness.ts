@@ -715,6 +715,12 @@ function buildProvider(s: Scenario): FakeAuthProvider {
       throw new Error('gone');
     }) as FakeAuthProvider['deleteSession'];
   }
+  if (s.failUpdateSession) {
+    const code = s.failUpdateSession as ProviderError['code'];
+    provider.updateSession = (async () => {
+      throw new ProviderError(code, `scripted updateSession ${code}`);
+    }) as FakeAuthProvider['updateSession'];
+  }
   if (s.failStartIdpIntent) {
     // No authUrl — exactly what a provider that accepted the call but produced nothing returns.
     // startIdpIntent (login.service.ts) maps it to { ok: false, error: 'IDP_UNAVAILABLE' }.
@@ -880,11 +886,21 @@ async function serializeResponse(res: unknown): Promise<SerializedResponse> {
         // that one exists. byLoginName filters on the org, so an entry minted without it is
         // invisible to an org-scoped lookup — a difference `{ id }` alone cannot express.
         cookieEntries = Array.isArray(parsed)
-          ? parsed.map((e: { id: string; loginName?: string; organization?: string }) => ({
-              id: e.id,
-              loginName: e.loginName,
-              organization: e.organization,
-            }))
+          ? parsed.map(
+              (e: {
+                id: string;
+                token?: string;
+                loginName?: string;
+                organization?: string;
+                expirationTs?: string;
+              }) => ({
+                id: e.id,
+                token: e.token,
+                loginName: e.loginName,
+                organization: e.organization,
+                expirationTs: e.expirationTs,
+              })
+            )
           : null;
       } catch {
         cookieEntries = null;
@@ -1106,13 +1122,52 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
   try {
     switch (s.fn) {
       case 'resolveAuthorize': {
-        outcome = await resolveAuthorize(provider, request, s.nowMs);
-        response = await serializeResponse(
-          outcomeToResponse(
-            outcome as Parameters<typeof outcomeToResponse>[0],
-            new URL(request.url)
-          )
-        );
+        if (s.concurrentAuthorizeRequest) {
+          const req2Spec = withSignedPolicyOrg(s.concurrentAuthorizeRequest);
+          const req2 = buildRequest(
+            req2Spec.url,
+            await buildCookieHeader(req2Spec),
+            req2Spec.method,
+            req2Spec.form !== undefined
+          );
+          // Hold getSession at a 2-caller barrier so both concurrent tabs observe the
+          // live T1 session before either rotates T1 -> T2 via updateSession.
+          const origGetSession = provider.getSession.bind(provider);
+          let arrived = 0;
+          let releaseBarrier: (() => void) | undefined;
+          const barrier = new Promise<void>((resolve) => {
+            releaseBarrier = resolve;
+          });
+          provider.getSession = (async (id: string, token: string) => {
+            const res = await origGetSession(id, token);
+            if (++arrived >= 2) releaseBarrier?.();
+            else await barrier;
+            return res;
+          }) as FakeAuthProvider['getSession'];
+
+          const [first, second] = await Promise.all([
+            resolveAuthorize(provider, request, s.nowMs),
+            resolveAuthorize(provider, req2, s.nowMs),
+          ]);
+          const secondResponse = await serializeResponse(
+            outcomeToResponse(second as Parameters<typeof outcomeToResponse>[0], new URL(req2.url))
+          );
+          outcome = { first, second, secondResponse };
+          response = await serializeResponse(
+            outcomeToResponse(
+              first as Parameters<typeof outcomeToResponse>[0],
+              new URL(request.url)
+            )
+          );
+        } else {
+          outcome = await resolveAuthorize(provider, request, s.nowMs);
+          response = await serializeResponse(
+            outcomeToResponse(
+              outcome as Parameters<typeof outcomeToResponse>[0],
+              new URL(request.url)
+            )
+          );
+        }
         break;
       }
       case 'resolveSignedIn': {

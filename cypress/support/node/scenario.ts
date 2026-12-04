@@ -84,6 +84,8 @@ export interface LiveSessionSeed {
   id: string;
   token: string;
   user?: { id: string; loginName: string; displayName?: string; orgId?: string };
+  createdAt?: string;
+  expiresAt?: string;
   /**
    * Which authentication factors the seeded session carries, all stamped verified.
    * Defaults to ['password'] — the historical behavior, a fully authenticated session.
@@ -447,6 +449,10 @@ export interface Scenario {
   };
   /** deleteSession throws — exercises completeOidcLogout's best-effort tolerance. */
   failDeleteSession?: boolean;
+  /** updateSession throws this ProviderErrorCode — exercises sliding-extension failure handling. */
+  failUpdateSession?: ProviderErrorCode;
+  /** Second concurrent resolveAuthorize request sharing the same FakeAuthProvider instance. */
+  concurrentAuthorizeRequest?: RequestSpec;
   /** startIdpIntent returns no authUrl — startIdpIntent() maps that to IDP_UNAVAILABLE, which
    *  /login/method's sole-IdP auto-start must FALL THROUGH from (render the button) rather than
    *  dead-ending the user on a screen with no way forward. */
@@ -1003,7 +1009,13 @@ export interface SerializedResponse {
   location?: string | null;
   setCookie?: string | null;
   /** Entries parsed back out of the `sessions` Set-Cookie (node-only HMAC round-trip). */
-  cookieEntries?: Array<{ id: string; loginName?: string; organization?: string }> | null;
+  cookieEntries?: Array<{
+    id: string;
+    token?: string;
+    loginName?: string;
+    organization?: string;
+    expirationTs?: string;
+  }> | null;
   /** Every Set-Cookie header value (undici getSetCookie) — for multi-cookie responses. */
   setCookies?: string[];
   /** Parsed `last-used-login` token (e.g. `idp:<idpId>`), or null when absent. */
