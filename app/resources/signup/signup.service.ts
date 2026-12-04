@@ -55,6 +55,14 @@ export const MAXMIND_TRACKING_TOKEN_METADATA_KEY = 'maxmind/tracking-token';
 export const RECAPTCHA_SCORE_METADATA_KEY = 'recaptcha/score';
 
 /**
+ * Session metadata key for the reCAPTCHA score of a LOGIN (a Google/GitHub sign-in or link of an
+ * existing account). Kept apart from RECAPTCHA_SCORE_METADATA_KEY on purpose: the fraud service
+ * reads `recaptcha/score` from the user's newest session that has it, so a later login written
+ * there would replace the sign-up signal. auth-provider-zitadel does not copy this key.
+ */
+export const RECAPTCHA_LOGIN_SCORE_METADATA_KEY = 'recaptcha/login-score';
+
+/**
  * Zitadel USER-metadata keys that carry the email/passkey sign-up's fraud signals from the
  * identifier POST (where they are known) to the session minted later, on the email-link click or
  * code entry (completeEmailLinkSignup). Server-side, so the score never rides in the emailed
@@ -68,8 +76,13 @@ export const SIGNUP_RECAPTCHA_SCORE_USER_METADATA_KEY = 'signup/recaptcha-score'
 export interface FraudSignals {
   /** MaxMind device-fingerprint token captured client-side. */
   deviceTrackingToken?: string;
-  /** Server-verified reCAPTCHA score (recaptchaMetadataScore). Never a client value. */
+  /**
+   * Server-verified reCAPTCHA score of the SIGN-UP that created the account
+   * (recaptchaMetadataScore). Never a client value.
+   */
   recaptchaScore?: string;
+  /** Server-verified reCAPTCHA score of a login by an existing account. Never a client value. */
+  recaptchaLoginScore?: string;
 }
 
 /** CreateSession metadata for the fraud signals; undefined when there are none. */
@@ -79,6 +92,9 @@ export function fraudSessionMetadata(signals: FraudSignals): Record<string, stri
     metadata[MAXMIND_TRACKING_TOKEN_METADATA_KEY] = signals.deviceTrackingToken;
   }
   if (signals.recaptchaScore) metadata[RECAPTCHA_SCORE_METADATA_KEY] = signals.recaptchaScore;
+  if (signals.recaptchaLoginScore) {
+    metadata[RECAPTCHA_LOGIN_SCORE_METADATA_KEY] = signals.recaptchaLoginScore;
+  }
   return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 

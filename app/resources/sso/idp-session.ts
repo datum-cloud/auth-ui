@@ -101,8 +101,11 @@ export interface SignInWithIdpIntentOpts {
   userAgent?: SessionOpts['userAgent'];
   /** MaxMind device-fingerprint token captured client-side; attached as session metadata. */
   deviceTrackingToken?: string;
-  /** Signature-verified reCAPTCHA score from the IdP button; attached as session metadata. */
-  recaptchaScore?: string;
+  /**
+   * Signature-verified reCAPTCHA score from the IdP button. This is a login by an existing
+   * account, so it is written as `recaptcha/login-score`, never over the sign-up's score.
+   */
+  recaptchaLoginScore?: string;
 }
 
 export interface SignInWithIdpIntentResult {
@@ -131,10 +134,10 @@ export async function signInWithIdpIntent(
     fallbackLoginName,
     userAgent,
     deviceTrackingToken,
-    recaptchaScore,
+    recaptchaLoginScore,
   } = opts;
 
-  const metadata = fraudSessionMetadata({ deviceTrackingToken, recaptchaScore });
+  const metadata = fraudSessionMetadata({ deviceTrackingToken, recaptchaLoginScore });
   const session = await provider.createSession(
     { idpIntent: { idpIntentId, idpIntentToken } },
     { requestId, orgId: organization, userId, metadata, userAgent }

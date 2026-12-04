@@ -2,7 +2,9 @@
 //
 // The IdP button's reCAPTCHA score is bound to the ONE Zitadel intent the click started, in a
 // signed cookie named for that intent (signed-recaptcha-score.ts), and lands in the new session's
-// `recaptcha/score` metadata next to `maxmind/tracking-token`. With reCAPTCHA unconfigured,
+// `recaptcha/score` metadata next to `maxmind/tracking-token`. That key is the SIGN-UP signal the
+// fraud service reads from the user's newest session that has it, so a sign-in or link of an
+// existing account writes `recaptcha/login-score` instead. With reCAPTCHA unconfigured,
 // anything the callback cannot authenticate is dropped and the session goes without the key.
 // With it configured, a new account gets "0" for a cookie that is missing, mis-signed, bound to
 // another intent or expired. None of it ever fails the sign-in.
@@ -120,13 +122,49 @@ describe('processIdpCallback — reCAPTCHA score bound to the intent', () => {
     });
   });
 
-  it('sign-in of an existing, linked user carries the score too', () => {
+  it("sign-in of an existing, linked user carries its score as the login's, not the sign-up's", () => {
     signInExisting({
       url: CB('id=intent-si&token=tok-si'),
       recaptchaScoreCookie: { intentId: 'intent-si', score: '0.7' },
     }).then((v) => {
       expect(v.response?.status).to.equal(302);
-      expect(sessionMetadata(v)).to.deep.equal({ 'recaptcha/score': '0.7' });
+      expect(sessionMetadata(v)).to.deep.equal({ 'recaptcha/login-score': '0.7' });
+    });
+  });
+
+  it("a returning user's later login cannot replace the sign-up score", () => {
+    // The fraud service reads `recaptcha/score` from the newest session that has it. A bot that
+    // signed up with a low score and later logs in with a high one must leave the sign-up's
+    // session as the newest that has it.
+    signInExisting({
+      url: CB('id=intent-later&token=tok-later&deviceTrackingToken=mm-later'),
+      recaptchaScoreCookie: { intentId: 'intent-later', score: '0.9' },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      const metadata = sessionMetadata(v) ?? {};
+      expect(metadata).to.not.have.property('recaptcha/score');
+      expect(metadata).to.deep.equal({
+        'maxmind/tracking-token': 'mm-later',
+        'recaptcha/login-score': '0.9',
+      });
+    });
+  });
+
+  it('auto-link onto an existing same-email account writes the login key too', () => {
+    callService({
+      fn: 'processIdpCallback',
+      slug: 'google',
+      env: { ALLOW_IDP_AUTO_LINK: 'true' },
+      seed: { users: [{ id: 'u-1', loginName: 'new@gmail.com', displayName: 'Existing' }] },
+      idpIntent: REGISTER_INTENT,
+      request: {
+        url: CB('id=intent-al&token=tok-al'),
+        recaptchaScoreCookie: { intentId: 'intent-al', score: '0.4' },
+      },
+      inspect: { lastCreateSessionOpts: true },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      expect(sessionMetadata(v)).to.deep.equal({ 'recaptcha/login-score': '0.4' });
     });
   });
 

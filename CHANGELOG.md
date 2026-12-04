@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `login_idp`), observe-only: the score never blocks or changes the redirect. It is bound to the
   Zitadel IdP intent the click started, in a signed cookie that expires after 30 minutes, so it
   cannot be reused on another sign-up. With reCAPTCHA configured, a new account without a valid
-  score for its own intent gets `"0"`.
+  score for its own intent gets `"0"`. A Google/GitHub login by an existing account writes its
+  score as `recaptcha/login-score` instead, so it never replaces the sign-up's score.
 
 ### Changed
 - The two pods now run on different nodes and prefer different zones. Previously both

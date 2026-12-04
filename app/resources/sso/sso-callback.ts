@@ -141,10 +141,12 @@ async function resolveIdpCallback(
   // (signed-recaptcha-score.ts). A sign-in or link keeps only a score that verifies; a new
   // account (auto-create) gets "0" for one that is missing, mis-signed, bound to another intent
   // or expired when reCAPTCHA is configured (callbackRecaptchaScore). Never fails the sign-in —
-  // this is a fraud signal, not a gate.
+  // this is a fraud signal, not a gate. Only the new account's score is written as
+  // `recaptcha/score`, the sign-up signal the fraud service reads; a sign-in or link of an
+  // existing account writes `recaptcha/login-score`, so it can never replace that signal.
   const scoreVerdict = await readRecaptchaScore(request, id);
   const recaptchaIsConfigured = recaptchaConfigured();
-  const recaptchaScore = callbackRecaptchaScore(scoreVerdict, {
+  const loginRecaptchaScore = callbackRecaptchaScore(scoreVerdict, {
     newAccount: false,
     configured: recaptchaIsConfigured,
   });
@@ -379,7 +381,7 @@ async function resolveIdpCallback(
           fallbackLoginName: intent.information.idpUserName,
           userAgent: userAgentFromRequest(request, fingerprintId),
           deviceTrackingToken,
-          recaptchaScore,
+          recaptchaLoginScore: loginRecaptchaScore,
         }));
       } catch (err) {
         if (err instanceof ProviderError) {
@@ -441,7 +443,10 @@ async function resolveIdpCallback(
           }
         }
 
-        const metadata = fraudSessionMetadata({ deviceTrackingToken, recaptchaScore });
+        const metadata = fraudSessionMetadata({
+          deviceTrackingToken,
+          recaptchaLoginScore: loginRecaptchaScore,
+        });
         const session = await provider.createSession(
           { idpIntent: { idpIntentId: id, idpIntentToken: token } },
           {

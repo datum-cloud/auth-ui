@@ -125,8 +125,9 @@ export async function clearRecaptchaScore(
 }
 
 /**
- * The value the callback writes to the session's `recaptcha/score` key, from the verdict on its
- * intent's cookie. undefined leaves the key out.
+ * The score the callback writes to the new session, from the verdict on its intent's cookie: as
+ * `recaptcha/score` for a new account, as `recaptcha/login-score` for a sign-in or link of an
+ * existing one. undefined leaves the key out.
  *
  * - A verified score is written as is, on every kind of callback.
  * - RECAPTCHA_SCORE_UNAVAILABLE is left out: Google could not say, which says nothing about the
