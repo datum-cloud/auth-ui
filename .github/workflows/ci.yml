@@ -132,7 +132,7 @@ jobs:
         #   undici          ^8.11.2   jsdom accepts ^8.9.0; @actions/http-client declares ^6.23.0
         #                             but is dev-only (cypress-split), verified on 8.x   fixes 10 undici advisories (2 high)
         #   form-data       ^4.0.6    cypress/axios accept ^4.0.x    fixes GHSA-hmw2-7cc7-3qxx (high)
-        #   dompurify       ^3.4.16   isomorphic-dompurify accepts ^3.4.12   fixes GHSA-p98j-92pf-mc4p
+        #   dompurify       ^3.5.0    isomorphic-dompurify accepts ^3.4.12   fixes GHSA-p98j-92pf-mc4p / GHSA-hrxw-jjj6-2g2j (high) / GHSA-qm7q-q8h9-jg8q
         #   axios           ^1.20.0   wait-on accepts ^1.18.1   fixes 12 axios advisories (7 high)
         #   esbuild         ^0.28.1   vite accepts ^0.28; build + i18n extract verified   fixes GHSA-g7r4-m6w7-qqqr / GHSA-gv7w-rqvm-qjhr
         #   postcss         ^8.5.25   vite/madge/precinct accept ^8.x   fixes GHSA-fxqj-rqcc-2cmp
