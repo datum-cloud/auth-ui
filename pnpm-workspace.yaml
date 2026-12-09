@@ -58,4 +58,4 @@ overrides:
   'madge>typescript': 'catalog:'
   'dependency-tree>typescript': 5.9.3
   minimatch: 11.0.10
-  glob: 14.0.7
+  glob: 14.0.8
