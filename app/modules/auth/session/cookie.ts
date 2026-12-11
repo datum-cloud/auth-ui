@@ -52,7 +52,7 @@ export const sessionsCookie = createCookie('sessions', {
   path: APP_BASENAME,
   secure: env.NODE_ENV === 'production',
   secrets: [env.SESSION_SECRET],
-  maxAge: 60 * 60 * 24,
+  maxAge: env.SESSION_MAX_LIFETIME_SECONDS,
 });
 
 // ---------------------------------------------------------------------------

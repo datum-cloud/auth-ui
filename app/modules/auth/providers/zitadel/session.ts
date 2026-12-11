@@ -1,8 +1,9 @@
 // session capability — createSession, getSession, updateSession, deleteSession, listSessions.
 import type { ZitadelCtx } from './context';
 import { toChallengeRequest, toChecks, toSession, toSessionChallenges } from './mappers';
-import type { SessionChecks, SessionOpts } from '@/modules/auth/auth-provider';
+import type { SessionChecks, SessionOpts, UpdateSessionOpts } from '@/modules/auth/auth-provider';
 import type { Session } from '@/modules/auth/types';
+import { DEFAULT_SESSION_IDLE_LIFETIME_SECONDS } from '@/shared/session-lifetimes';
 import { create } from '@zitadel/client';
 import {
   SearchQuerySchema as SessionSearchQuerySchema,
@@ -51,9 +52,10 @@ export function createSession(
     });
     // Give the session an explicit lifetime so Zitadel returns an expirationDate. Without it the
     // session carries none → the mapper stores expiresAt='' → /accounts filters every entry as
-    // "expired" (Number('')===0), leaving the multi-account picker permanently empty. 12h matches
-    // the access-token window and stays well under typical instance session caps.
-    const lifetimeSeconds = 12 * 60 * 60;
+    // "expired" (Number('')===0), leaving the multi-account picker permanently empty. Defaults to
+    // 7d (configurable via SESSION_IDLE_LIFETIME_SECONDS) and slides on SSO reuse up to the cap.
+    const lifetimeSeconds =
+      ctx.opts.sessionIdleLifetimeSeconds ?? DEFAULT_SESSION_IDLE_LIFETIME_SECONDS;
     // Forward REAL session metadata (e.g. the MaxMind device-tracking token under
     // 'maxmind/tracking-token'). The proto field is map<string, bytes>, so each
     // string value is TextEncoder-encoded to bytes. Omit the field entirely when
@@ -141,38 +143,53 @@ export function updateSession(
   ctx: ZitadelCtx,
   id: string,
   token: string,
-  checks: SessionChecks
+  checks: SessionChecks,
+  opts?: UpdateSessionOpts
 ): Promise<Session> {
   const sessions = ctx.svc(SessionService);
   return ctx.call(async () => {
     const mfaChecks = toChecks(checks);
-    const built = create(ChecksSchema, {
-      // Use presence semantics (undefined check, not truthiness) so an empty-string password
-      // is forwarded to Zitadel rather than silently dropped — let the server reject it.
-      ...(checks.password !== undefined ? { password: { password: checks.password } } : {}),
-      // IdP intent check (P4)
-      ...(checks.idpIntent !== undefined
-        ? {
-            idpIntent: {
-              idpIntentId: checks.idpIntent.idpIntentId,
-              idpIntentToken: checks.idpIntent.idpIntentToken,
-            },
-          }
-        : {}),
-      // P5 MFA checks: webAuthN / totp / otpSms / otpEmail
-      ...(mfaChecks.webAuthN !== undefined ? { webAuthN: mfaChecks.webAuthN } : {}),
-      ...(mfaChecks.totp !== undefined ? { totp: mfaChecks.totp } : {}),
-      ...(mfaChecks.otpSms !== undefined ? { otpSms: mfaChecks.otpSms } : {}),
-      ...(mfaChecks.otpEmail !== undefined ? { otpEmail: mfaChecks.otpEmail } : {}),
-    });
+    const hasChecks =
+      checks.password !== undefined ||
+      checks.idpIntent !== undefined ||
+      mfaChecks.webAuthN !== undefined ||
+      mfaChecks.totp !== undefined ||
+      mfaChecks.otpSms !== undefined ||
+      mfaChecks.otpEmail !== undefined;
+    const built = hasChecks
+      ? create(ChecksSchema, {
+          // Use presence semantics (undefined check, not truthiness) so an empty-string password
+          // is forwarded to Zitadel rather than silently dropped — let the server reject it.
+          ...(checks.password !== undefined ? { password: { password: checks.password } } : {}),
+          // IdP intent check (P4)
+          ...(checks.idpIntent !== undefined
+            ? {
+                idpIntent: {
+                  idpIntentId: checks.idpIntent.idpIntentId,
+                  idpIntentToken: checks.idpIntent.idpIntentToken,
+                },
+              }
+            : {}),
+          // P5 MFA checks: webAuthN / totp / otpSms / otpEmail
+          ...(mfaChecks.webAuthN !== undefined ? { webAuthN: mfaChecks.webAuthN } : {}),
+          ...(mfaChecks.totp !== undefined ? { totp: mfaChecks.totp } : {}),
+          ...(mfaChecks.otpSms !== undefined ? { otpSms: mfaChecks.otpSms } : {}),
+          ...(mfaChecks.otpEmail !== undefined ? { otpEmail: mfaChecks.otpEmail } : {}),
+        })
+      : undefined;
     // P5: if the caller requests challenges, map them and include on the SetSession request.
     const challengeReq = checks.challenges ? toChallengeRequest(checks.challenges) : undefined;
+    const lifetime =
+      opts?.lifetimeSeconds !== undefined && opts.lifetimeSeconds > 0
+        ? { seconds: BigInt(Math.floor(opts.lifetimeSeconds)) }
+        : undefined;
     const updated = await sessions.setSession(
       {
         sessionId: id,
         sessionToken: token,
-        checks: built,
+        ...(built ? { checks: built } : {}),
         ...(challengeReq ? { challenges: challengeReq } : {}),
+        ...(lifetime ? { lifetime } : {}),
       },
       {}
     );

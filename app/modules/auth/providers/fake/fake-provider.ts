@@ -4,6 +4,7 @@ import type {
   RegisterResult,
   SessionChecks,
   SessionOpts,
+  UpdateSessionOpts,
 } from '@/modules/auth/auth-provider';
 import {
   decodePasskeyRegistrationCode,
@@ -487,6 +488,7 @@ export class FakeAuthProvider implements AuthProvider {
         password: { verifiedAt: checks.password ? this.stamp() : null },
         idpIntent: { verifiedAt: checks.idpIntent ? this.stamp() : null },
       },
+      createdAt: new Date().toISOString(),
       expiresAt: FAR_FUTURE, // far-future so fake sessions never trip expiry checks (MERGE RULE 1)
       changedAt: FIXED_NOW,
     };
@@ -522,7 +524,12 @@ export class FakeAuthProvider implements AuthProvider {
     return s && s.token === token ? s : null;
   }
 
-  async updateSession(id: string, token: string, checks: SessionChecks): Promise<Session> {
+  async updateSession(
+    id: string,
+    token: string,
+    checks: SessionChecks,
+    opts?: UpdateSessionOpts
+  ): Promise<Session> {
     const s = this.sessions.get(id);
     if (!s || s.token !== token) {
       throw new ProviderError('NOT_FOUND', 'Session not found');
@@ -533,7 +540,16 @@ export class FakeAuthProvider implements AuthProvider {
     const nextToken = this.rotateSessionTokens
       ? `${s.token}-r${++this.sessionTokenRotations}`
       : s.token;
-    let updated: Session = { ...s, token: nextToken, changedAt: FIXED_NOW };
+    let updated: Session = {
+      ...s,
+      token: nextToken,
+      changedAt: FIXED_NOW,
+      ...(opts?.lifetimeSeconds !== undefined && opts.lifetimeSeconds > 0
+        ? {
+            expiresAt: new Date(this.stamp().getTime() + opts.lifetimeSeconds * 1000).toISOString(),
+          }
+        : {}),
+    };
 
     if (checks.password !== undefined) {
       // FIDELITY NOTE: real Zitadel checks the session's OWN user; the users[0] fallback exists
@@ -1011,6 +1027,8 @@ export class FakeAuthProvider implements AuthProvider {
     id: string;
     token: string;
     user?: User;
+    createdAt?: string;
+    expiresAt?: string;
     /** Factors to stamp verified. Defaults to ['password'] (a fully authenticated session);
      *  pass e.g. ['otpEmail'] to seed one that is alive but NOT primary-authenticated. */
     factorKinds?: Array<keyof Factors>;
@@ -1026,7 +1044,8 @@ export class FakeAuthProvider implements AuthProvider {
       token: entry.token,
       user: entry.user,
       factors,
-      expiresAt: FAR_FUTURE,
+      createdAt: entry.createdAt ?? new Date().toISOString(),
+      expiresAt: entry.expiresAt ?? FAR_FUTURE,
       changedAt: FIXED_NOW,
     });
   }
