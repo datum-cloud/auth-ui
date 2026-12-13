@@ -14,7 +14,13 @@
 // service builds the authorize orchestration around it.
 import { codeSchema } from './device.schema';
 import type { AuthProvider } from '@/modules/auth/auth-provider';
-import { readSessions, mostRecent, type SessionEntry } from '@/modules/auth/session/cookie';
+import {
+  readSessions,
+  listSessions,
+  mostRecent,
+  tsMs,
+  type SessionEntry,
+} from '@/modules/auth/session/cookie';
 import { ProviderError } from '@/modules/auth/types';
 import { deviceDecision } from '@/resources/device/device-decision';
 import { hasPrimaryFactor } from '@/resources/shared/lifetimes';
@@ -213,6 +219,13 @@ export type DeviceDecisionOutcome =
   | { kind: 'error'; error: 'invalid_input'; status: 400 }
   | { kind: 'error'; error: 'provider_error'; status: 502 };
 
+/** A known expiry at or before `nowMs`. An empty or unparseable expiry is not known to have passed. */
+function isExpired(expiresAt: string, nowMs: number): boolean {
+  if (expiresAt === '') return false;
+  const ms = tsMs(expiresAt);
+  return !Number.isNaN(ms) && ms <= nowMs;
+}
+
 /**
  * Resolve a /device/authorize decision submission to a typed outcome. Owns the entire action
  * business logic: validate the decision input, read the session, gate authorize on a signed-in
@@ -233,8 +246,10 @@ export async function resolveDeviceDecision(
 
   const { decision, deviceAuthId, requestId } = parsed.data;
 
-  const sessions = await readSessions(request);
-  const entry: SessionEntry | undefined = mostRecent(sessions);
+  const nowMs = Date.now();
+  const entry: SessionEntry | undefined = mostRecent(
+    listSessions(await readSessions(request), nowMs)
+  );
 
   // Only authorize requires a signed-in session. Sessionless deny is deliberate:
   // denial is fail-safe (revokes, never grants) and mirrors the fork's RFC 8628
@@ -243,10 +258,12 @@ export async function resolveDeviceDecision(
     return { kind: 'redirect', location: `/login?requestId=${encodeURIComponent(requestId)}` };
   }
 
-  // Zitadel approves with any live session. Fail closed: unreadable sessions sign in again.
+  // Zitadel approves only with a live, unexpired session. Fail closed: an unreadable, factorless
+  // or expired session signs in again. getSession still returns a session past its expiry, and
+  // authorizeDevice then refuses it with FAILED_PRECONDITION ("Session has expired").
   if (decision === 'authorize' && entry) {
     const live = await provider.getSession(entry.id, entry.token).catch(() => null);
-    if (!live || !hasPrimaryFactor(live.factors)) {
+    if (!live || !hasPrimaryFactor(live.factors) || isExpired(live.expiresAt, nowMs)) {
       logAuthEvent('session_incomplete', 'success', { requestId, sessionId: entry.id });
       return { kind: 'redirect', location: `/login?requestId=${encodeURIComponent(requestId)}` };
     }

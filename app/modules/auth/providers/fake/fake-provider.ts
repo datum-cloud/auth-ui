@@ -1014,6 +1014,8 @@ export class FakeAuthProvider implements AuthProvider {
     /** Factors to stamp verified. Defaults to ['password'] (a fully authenticated session);
      *  pass e.g. ['otpEmail'] to seed one that is alive but NOT primary-authenticated. */
     factorKinds?: Array<keyof Factors>;
+    /** Provider-side expiry. Defaults to far future; a past value seeds a session Zitadel has expired. */
+    expiresAt?: string;
   }): void {
     // stamp(): FIXED_NOW_DATE by default; a REAL Date under realFactorTimestamps so
     // seeded sessions pass the sudo-freshness gate in node-harness scenarios.
@@ -1026,7 +1028,7 @@ export class FakeAuthProvider implements AuthProvider {
       token: entry.token,
       user: entry.user,
       factors,
-      expiresAt: FAR_FUTURE,
+      expiresAt: entry.expiresAt ?? FAR_FUTURE,
       changedAt: FIXED_NOW,
     });
   }
