@@ -33,7 +33,7 @@ msgstr "{0, plural, one {# attempt remaining.} other {# attempts remaining.}}"
 msgid "{0}"
 msgstr "{0}"
 
-#: app/routes/device/authorize.tsx:114
+#: app/routes/device/authorize.tsx:115
 msgid "<0>{appName}</0> is requesting access."
 msgstr "<0>{appName}</0> is requesting access."
 
@@ -119,15 +119,15 @@ msgstr "Authenticator QR code"
 msgid "Authorization complete"
 msgstr "Authorization complete"
 
-#: app/routes/device/authorize.tsx:159
+#: app/routes/device/authorize.tsx:160
 msgid "Authorize"
 msgstr "Authorize"
 
-#: app/routes/device/authorize.tsx:110
+#: app/routes/device/authorize.tsx:111
 msgid "Authorize device"
 msgstr "Authorize device"
 
-#: app/routes/device/authorize.tsx:123
+#: app/routes/device/authorize.tsx:124
 msgid "Authorizing as"
 msgstr "Authorizing as"
 
@@ -201,7 +201,7 @@ msgstr "Choose your login method"
 msgid "Code"
 msgstr "Code"
 
-#: app/routes/device/authorize.tsx:86
+#: app/routes/device/authorize.tsx:87
 msgid "Code expired"
 msgstr "Code expired"
 
@@ -280,12 +280,12 @@ msgstr "Create account"
 msgid "Created using {0}"
 msgstr "Created using {0}"
 
-#: app/routes/device/authorize.tsx:169
-#: app/routes/device/authorize.tsx:195
+#: app/routes/device/authorize.tsx:170
+#: app/routes/device/authorize.tsx:196
 msgid "Deny"
 msgstr "Deny"
 
-#: app/routes/device/authorize.tsx:118
+#: app/routes/device/authorize.tsx:119
 msgid "Device authorization requested"
 msgstr "Device authorization requested"
 
@@ -351,7 +351,7 @@ msgstr "Enable email one-time code"
 msgid "Enable SMS one-time code"
 msgstr "Enable SMS one-time code"
 
-#: app/routes/device/authorize.tsx:92
+#: app/routes/device/authorize.tsx:93
 msgid "Enter a new code"
 msgstr "Enter a new code"
 
@@ -517,7 +517,7 @@ msgid "Not registered?"
 msgstr "Not registered?"
 
 #: app/components/identity-badge/identity-badge.tsx:30
-#: app/routes/device/authorize.tsx:124
+#: app/routes/device/authorize.tsx:125
 #: app/routes/login/method.tsx:350
 #: app/routes/passkeys.tsx:249
 #: app/routes/reauth.tsx:280
@@ -699,7 +699,7 @@ msgstr "Remove this passkey?"
 msgid "Request a new link"
 msgstr "Request a new link"
 
-#: app/routes/device/authorize.tsx:139
+#: app/routes/device/authorize.tsx:140
 msgid "Requested access"
 msgstr "Requested access"
 
@@ -798,7 +798,7 @@ msgstr "Sign in"
 msgid "Sign in again"
 msgstr "Sign in again"
 
-#: app/routes/device/authorize.tsx:181
+#: app/routes/device/authorize.tsx:182
 msgid "Sign in to continue"
 msgstr "Sign in to continue"
 
@@ -969,7 +969,7 @@ msgstr "This device can't create a passkey. Try another device, a security key, 
 msgid "This device can't use a passkey to sign in. Try another device or a different sign-in method."
 msgstr "This device can't use a passkey to sign in. Try another device or a different sign-in method."
 
-#: app/routes/device/authorize.tsx:87
+#: app/routes/device/authorize.tsx:88
 msgid "This device code is invalid or has expired."
 msgstr "This device code is invalid or has expired."
 
@@ -1218,7 +1218,7 @@ msgstr "You must be signed in to link an external account."
 msgid "You signed in as a different account than the one you were re-authenticating. Both are kept — choose an account to continue."
 msgstr "You signed in as a different account than the one you were re-authenticating. Both are kept — choose an account to continue."
 
-#: app/routes/device/authorize.tsx:129
+#: app/routes/device/authorize.tsx:130
 msgid "You'll be asked to sign in before authorizing."
 msgstr "You'll be asked to sign in before authorizing."
 
