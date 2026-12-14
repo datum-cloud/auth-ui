@@ -62,4 +62,68 @@ describe('resolveDeviceDecision (/device/authorize action)', () => {
       expect(v.audit.some((e) => e.event === 'session_incomplete')).to.equal(true);
     });
   });
+
+  it('authorize with a live, unexpired session → /device/complete', () => {
+    callService({
+      fn: 'resolveDeviceDecision',
+      provider: 'singleton',
+      liveSessions: [{ id: 'sess-live', token: 'tok-live' }],
+      request: {
+        url: 'http://localhost/id/device/authorize',
+        sessions: [{ id: 'sess-live', token: 'tok-live', loginName: 'user@acme.test' }],
+        form: { decision: 'authorize', deviceAuthId: 'dev-1', requestId: 'device_WDJB-MJHT' },
+      },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      expect(v.response?.location ?? '').to.include('/device/complete');
+    });
+  });
+
+  it('authorize with only a cookie entry past its expiry → /login, device not approved', () => {
+    callService({
+      fn: 'resolveDeviceDecision',
+      provider: 'singleton',
+      liveSessions: [{ id: 'sess-old', token: 'tok-old' }],
+      request: {
+        url: 'http://localhost/id/device/authorize',
+        sessions: [
+          {
+            id: 'sess-old',
+            token: 'tok-old',
+            loginName: 'user@acme.test',
+            expirationTs: '2020-01-01T00:00:00.000Z',
+          },
+        ],
+        form: { decision: 'authorize', deviceAuthId: 'dev-1', requestId: 'device_WDJB-MJHT' },
+      },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      const loc = v.response?.location ?? '';
+      expect(loc).to.include('/login');
+      expect(loc).to.include('requestId=device_WDJB-MJHT');
+      expect(loc).to.not.include('/device/complete');
+    });
+  });
+
+  it('authorize with a session the provider has expired → /login, not a provider_error 502', () => {
+    callService({
+      fn: 'resolveDeviceDecision',
+      provider: 'singleton',
+      liveSessions: [
+        { id: 'sess-expired', token: 'tok-expired', expiresAt: '2020-01-01T00:00:00.000Z' },
+      ],
+      request: {
+        url: 'http://localhost/id/device/authorize',
+        sessions: [{ id: 'sess-expired', token: 'tok-expired', loginName: 'user@acme.test' }],
+        form: { decision: 'authorize', deviceAuthId: 'dev-1', requestId: 'device_WDJB-MJHT' },
+      },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      const loc = v.response?.location ?? '';
+      expect(loc).to.include('/login');
+      expect(loc).to.include('requestId=device_WDJB-MJHT');
+      expect(loc).to.not.include('/device/complete');
+      expect(v.audit.some((e) => e.event === 'session_incomplete')).to.equal(true);
+    });
+  });
 });

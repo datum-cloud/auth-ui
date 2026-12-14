@@ -96,6 +96,8 @@ export interface LiveSessionSeed {
   factorKinds?: Array<
     'password' | 'passkey' | 'idpIntent' | 'totp' | 'otpEmail' | 'otpSms' | 'u2f'
   >;
+  /** Provider-side expiry (ISO). Defaults to far future; a past value is a session Zitadel has expired. */
+  expiresAt?: string;
 }
 
 /** A cookie entry the harness signs into a real `sessions` cookie via the REAL cookie module. */

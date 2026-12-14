@@ -4,7 +4,7 @@ import { FormError } from '@/components/form-error/form-error';
 import { IdentityBadge } from '@/components/identity-badge/identity-badge';
 import { useAuthActionError } from '@/hooks/use-auth-action-error';
 import { useDescribeScope } from '@/hooks/use-describe-scope';
-import { mostRecent, readSessions } from '@/modules/auth/session/cookie';
+import { listSessions, mostRecent, readSessions } from '@/modules/auth/session/cookie';
 import {
   decisionOutcomeToResponse,
   deviceConsentErrorToResponse,
@@ -46,9 +46,10 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
 
   const { csrfToken, headers } = await loaderCsrf(request);
-  // The account that will authorize the grant is the most-recent session (resolveDeviceDecision
-  // authorizes with mostRecent too) — surface it so the user can confirm or switch.
-  const activeLoginName = mostRecent(await readSessions(request))?.loginName ?? null;
+  // The account that will authorize the grant is the most-recent unexpired session
+  // (resolveDeviceDecision picks it the same way) — surface it so the user can confirm or switch.
+  const activeLoginName =
+    mostRecent(listSessions(await readSessions(request), Date.now()))?.loginName ?? null;
 
   return data({ csrfToken, activeLoginName, ...outcome.consent }, { headers });
 }
