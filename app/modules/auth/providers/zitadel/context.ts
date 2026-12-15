@@ -15,6 +15,7 @@ import type { DescService } from '@bufbuild/protobuf';
 export interface ZitadelOpts {
   serviceUrl: string;
   serviceToken: string;
+  sessionIdleLifetimeSeconds?: number;
   env?: TransportEnv;
 }
 

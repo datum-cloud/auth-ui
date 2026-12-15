@@ -1,4 +1,8 @@
 import { parseCustomRequestHeaders } from '@/shared/custom-request-headers';
+import {
+  DEFAULT_SESSION_IDLE_LIFETIME_SECONDS,
+  DEFAULT_SESSION_MAX_LIFETIME_SECONDS,
+} from '@/shared/session-lifetimes';
 import { z } from 'zod';
 
 const schema = z
@@ -229,6 +233,10 @@ const schema = z
       .string()
       .optional()
       .transform((v) => v === 'true' || v === '1'),
+    // Sliding Zitadel session idle window (default 7 days) and absolute cap + cookie Max-Age
+    // (default 30 days). Both are positive integer seconds.
+    SESSION_IDLE_LIFETIME_SECONDS: z.string().optional(),
+    SESSION_MAX_LIFETIME_SECONDS: z.string().optional(),
   })
   .superRefine((v, ctx) => {
     if (
@@ -353,6 +361,36 @@ const schema = z
           'domain using our public site key',
       });
     }
+    const parsePositiveSeconds = (raw: string | undefined, path: string): number | undefined => {
+      if (raw === undefined) return undefined;
+      const n = Number(raw);
+      if (raw.trim() === '' || !Number.isInteger(n) || n <= 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [path],
+          message: `${path} must be a positive integer number of seconds`,
+        });
+        return undefined;
+      }
+      return n;
+    };
+    const idleSec = parsePositiveSeconds(
+      v.SESSION_IDLE_LIFETIME_SECONDS,
+      'SESSION_IDLE_LIFETIME_SECONDS'
+    );
+    const maxSec = parsePositiveSeconds(
+      v.SESSION_MAX_LIFETIME_SECONDS,
+      'SESSION_MAX_LIFETIME_SECONDS'
+    );
+    const effectiveIdle = idleSec ?? DEFAULT_SESSION_IDLE_LIFETIME_SECONDS;
+    const effectiveMax = maxSec ?? DEFAULT_SESSION_MAX_LIFETIME_SECONDS;
+    if (effectiveMax < effectiveIdle) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SESSION_MAX_LIFETIME_SECONDS'],
+        message: 'SESSION_MAX_LIFETIME_SECONDS must be >= SESSION_IDLE_LIFETIME_SECONDS',
+      });
+    }
   })
   .transform((v) => {
     // Fail-closed: unset => required. Only an explicit 'false'/'0' opts out.
@@ -386,6 +424,14 @@ const schema = z
         .map((o) => o.trim())
         .filter(Boolean),
       IDP_AUTO_CREATE_ALIAS_TAG: (v.IDP_AUTO_CREATE_ALIAS_TAG ?? '').trim() || 'staff',
+      SESSION_IDLE_LIFETIME_SECONDS:
+        v.SESSION_IDLE_LIFETIME_SECONDS !== undefined
+          ? Number(v.SESSION_IDLE_LIFETIME_SECONDS)
+          : DEFAULT_SESSION_IDLE_LIFETIME_SECONDS,
+      SESSION_MAX_LIFETIME_SECONDS:
+        v.SESSION_MAX_LIFETIME_SECONDS !== undefined
+          ? Number(v.SESSION_MAX_LIFETIME_SECONDS)
+          : DEFAULT_SESSION_MAX_LIFETIME_SECONDS,
       // SENTRY_TRACES_SAMPLE_RATE was already transformed to a number by the .pipe() above;
       // preserve the already-parsed value (spread covers it from `v`).
       // PUBLIC_ORIGIN: no default — carried through by `...v`. It is `undefined` only in

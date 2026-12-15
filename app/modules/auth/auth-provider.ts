@@ -83,6 +83,11 @@ export interface SessionOpts {
   };
 }
 
+export interface UpdateSessionOpts {
+  /** New idle lifetime in seconds applied via Zitadel SetSession. */
+  lifetimeSeconds?: number;
+}
+
 export interface RegisterInput {
   email: string;
   firstName: string;
@@ -167,7 +172,12 @@ export interface AuthProvider {
   // session
   createSession(checks: SessionChecks, opts?: SessionOpts): Promise<Session>;
   getSession(id: string, token: string): Promise<Session | null>;
-  updateSession(id: string, token: string, checks: SessionChecks): Promise<Session>;
+  updateSession(
+    id: string,
+    token: string,
+    checks: SessionChecks,
+    opts?: UpdateSessionOpts
+  ): Promise<Session>;
   deleteSession(id: string, token: string): Promise<void>;
   // P5 — read-only enrichment: returned sessions carry token: '' (tokens live only in the session cookie)
   listSessions(ids: string[]): Promise<Session[]>; // P5

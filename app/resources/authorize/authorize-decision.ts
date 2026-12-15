@@ -1,4 +1,5 @@
-import type { AuthRequest } from '@/modules/auth/types';
+import { tsMs } from '@/modules/auth/session/session';
+import type { AuthRequest, Session } from '@/modules/auth/types';
 
 // Local decision shape for the authorize flow. Was imported from login-decision; decoupled
 // so login's Decision can become the typed redirect/error union without breaking the
@@ -74,4 +75,39 @@ export function decideAuthorize({
   if (hasSessions && validSessionId)
     return { target: 'callback', params: { sessionId: validSessionId } };
   return { target: '/login', params: baseParams };
+}
+
+const SLIDE_SKIP_TOLERANCE_MS = 60 * 60 * 1000;
+
+/**
+ * Compute the new idle lifetime (seconds) when reusing a live SSO session.
+ * Returns:
+ * - `0` when Zitadel's `createdAt` is missing/unparseable (fail-closed) or when the
+ *   session has reached/exceeded `maxSeconds` from `createdAt`;
+ * - `null` when `expiresAt` is already within the skip tolerance (min of 1h or half the
+ *   idle window) of the target expiry, avoiding redundant SetSession RPCs and token rotations;
+ * - positive seconds to pass to `updateSession(..., { lifetimeSeconds })`.
+ */
+export function computeSlidingLifetimeSeconds(
+  session: Pick<Session, 'createdAt' | 'expiresAt'>,
+  nowMs: number,
+  idleSeconds: number,
+  maxSeconds: number
+): number | null {
+  if (!session.createdAt) return 0;
+  const createdMs = tsMs(session.createdAt);
+  if (!Number.isFinite(createdMs)) return 0;
+
+  const remainingSeconds = Math.floor((createdMs + maxSeconds * 1000 - nowMs) / 1000);
+  if (remainingSeconds <= 0) return 0;
+
+  const desiredSeconds = Math.min(idleSeconds, remainingSeconds);
+  const toleranceMs = Math.min(SLIDE_SKIP_TOLERANCE_MS, (desiredSeconds * 1000) / 2);
+  if (session.expiresAt) {
+    const expiresMs = tsMs(session.expiresAt);
+    if (Number.isFinite(expiresMs) && expiresMs >= nowMs + desiredSeconds * 1000 - toleranceMs) {
+      return null;
+    }
+  }
+  return desiredSeconds;
 }
