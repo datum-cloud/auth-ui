@@ -1037,7 +1037,6 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
     body?: unknown;
   }> = [];
   if (s.verificationMailListen) {
-    const port = Number(new URL(process.env.VERIFICATION_MAIL_URL ?? '').port);
     verificationMailServer = createServer((req, res) => {
       let raw = '';
       req.on('data', (chunk) => {
@@ -1064,10 +1063,26 @@ export async function runScenario(s: Scenario): Promise<Verdict> {
         res.end(JSON.stringify(s.verificationMailResponseBody ?? {}));
       });
     });
+    // Bind an OS-assigned port. The specs used to name fixed ports (58743-58799), which sit
+    // inside Linux's ephemeral port range, so a busy CI runner's own outbound sockets can hold
+    // one and the listener fails with EADDRINUSE. The mail clients read the URL from the env
+    // singleton that parsed at module load, so point both mail URL env vars at the bound port.
     await new Promise<void>((res2, rej2) => {
       verificationMailServer?.once('error', rej2);
-      verificationMailServer?.listen(port, '127.0.0.1', () => res2());
+      verificationMailServer?.listen(0, '127.0.0.1', () => res2());
     });
+    const bound = verificationMailServer?.address();
+    const boundPort = typeof bound === 'object' && bound ? bound.port : undefined;
+    if (boundPort !== undefined) {
+      for (const key of ['VERIFICATION_MAIL_URL', 'RECOVERY_MAIL_URL'] as const) {
+        const raw = process.env[key];
+        if (!raw) continue;
+        const mailUrl = new URL(raw);
+        mailUrl.port = String(boundPort);
+        process.env[key] = mailUrl.toString();
+        env[key] = mailUrl.toString();
+      }
+    }
   }
 
   // `recaptchaFetch` stubs fetch for any dispatched fn, so a route action calling the real
