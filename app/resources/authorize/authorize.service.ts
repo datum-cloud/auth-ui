@@ -417,7 +417,10 @@ async function runCallback(
     // failure: self-heal to /login (prune + re-auth) instead of dead-ending on signin_failed. Any
     // other code (transient/unknown) keeps the conservative existing behavior — surface the error
     // page rather than guessing that a re-login will help.
-    if (code && DEAD_CALLBACK_CODES.has(code)) {
+    // Exception: a `setCookie` here means the session was just extended, which proves it alive.
+    // Pruning it would drop the new token and ask for a password over a failure that is not the
+    // session's, so keep the extended cookie and surface the error instead.
+    if (code && DEAD_CALLBACK_CODES.has(code) && !setCookie) {
       return healStaleEntry(list, entry, requestId, rawId, organization);
     }
     return { kind: 'error-redirect', code: 'signin_failed', ...(setCookie ? { setCookie } : {}) };

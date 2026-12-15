@@ -97,6 +97,33 @@ describe('resolveAuthorize — sliding SSO session', () => {
     });
   });
 
+  it('keeps the extended cookie instead of pruning when the callback fails right after a slide', () => {
+    const nowMs = FIXED_NOW_MS;
+    const createdAt = new Date(nowMs - 2 * DAY_S * 1000).toISOString();
+    const expiresAt = new Date(nowMs + 5 * DAY_S * 1000).toISOString();
+
+    callService({
+      fn: 'resolveAuthorize',
+      provider: 'fresh',
+      nowMs,
+      seed: authRequestsSeed(true),
+      callbackResults: { [SESSION.id]: { mode: 'throw', code: 'FAILED_PRECONDITION' } },
+      liveSessions: [{ ...SESSION, createdAt, expiresAt, factorKinds: ['password'] }],
+      request: {
+        url: 'http://localhost/id/authorize?authRequest=req1',
+        sessions: [{ ...SESSION, loginName: 'staff@datum.net', expirationTs: expiresAt }],
+      },
+    }).then((v) => {
+      expect(v.response?.status).to.equal(302);
+      expect(v.response?.location).to.include('/error?code=signin_failed');
+      const entries = v.response?.cookieEntries ?? [];
+      expect(entries).to.have.length(1);
+      expect(entries[0].id).to.equal(SESSION.id);
+      expect(entries[0].token).to.not.equal(SESSION.token);
+      expect(v.audit.some((e: AuditEvent) => e.event === 'session_stale')).to.equal(false);
+    });
+  });
+
   it('redirects to /login and prunes the session when Zitadel createdAt exceeds the 30d cap', () => {
     const nowMs = FIXED_NOW_MS;
     const expiredCreatedAt = new Date(nowMs - (MAX_S + HOUR_S) * 1000).toISOString();
