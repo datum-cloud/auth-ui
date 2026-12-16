@@ -26,6 +26,7 @@ import {
   decideAuthorize,
   deriveOrganizationFromScopes,
 } from '@/resources/authorize/authorize-decision';
+import { endLeftoverSessions } from '@/resources/authorize/leftover-sessions';
 import { hasPrimaryFactor, primaryFresh } from '@/resources/shared/lifetimes';
 import { resolveOrg } from '@/resources/shared/resolve-org';
 import { logAuthEvent } from '@/server/observability';
@@ -398,7 +399,10 @@ async function runCallback(
     });
     // Emit the success audit event after createCallback.
     logAuthEvent('oidc_callback', 'success', { requestId: rawId, sessionId: entry.id });
-    return { kind: 'redirect', location: callbackUrl };
+    const pruned = await endLeftoverSessions(provider, list, entry, rawId);
+    return pruned
+      ? { kind: 'redirect', location: callbackUrl, setCookie: await serializeSessions(pruned) }
+      : { kind: 'redirect', location: callbackUrl };
   } catch (err) {
     const code = err instanceof ProviderError ? err.code : undefined;
     logAuthEvent('oidc_callback', 'failure', {
