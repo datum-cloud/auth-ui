@@ -17,6 +17,16 @@ describe('isDisposableEmail', () => {
     expect(isDisposableEmail('someone@acmemailinator.com')).to.equal(false);
   });
 
+  it('matches Proton Mail and the Proton Pass and SimpleLogin alias domains', () => {
+    expect(isDisposableEmail('someone@protonmail.com')).to.equal(true);
+    expect(isDisposableEmail('someone@protonmail.ch')).to.equal(true);
+    expect(isDisposableEmail('someone@proton.me')).to.equal(true);
+    expect(isDisposableEmail('someone@pm.me')).to.equal(true);
+    expect(isDisposableEmail('alias.x1@passmail.net')).to.equal(true);
+    expect(isDisposableEmail('alias@simplelogin.com')).to.equal(true);
+    expect(isDisposableEmail('alias@me.aleeas.com')).to.equal(true);
+  });
+
   it('does not match an ordinary provider', () => {
     expect(isDisposableEmail('someone@gmail.com')).to.equal(false);
   });
