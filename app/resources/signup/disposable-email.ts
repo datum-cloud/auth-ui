@@ -1,10 +1,41 @@
 // The list ships in the pinned disposable-email-domains-js package, so a change to it arrives as a
-// reviewed dependency update. The package's own isDisposableEmail answers only true or false; the
+// reviewed dependency update; EXTRA_DISPOSABLE_DOMAINS below adds the domains it lacks. The package's own isDisposableEmail answers only true or false; the
 // walk below also returns the matched entry, which is what the sign-up audit event logs.
 import { disposableEmailBlocklistSet } from 'disposable-email-domains-js';
 
+/**
+ * Domains we list on top of the package. Each entry also covers its subdomains, which matters for
+ * the alias services: a SimpleLogin custom subdomain such as `me.aleeas.com` matches `aleeas.com`.
+ */
+const EXTRA_DISPOSABLE_DOMAINS: readonly string[] = [
+  // Proton Mail.
+  'protonmail.com',
+  'protonmail.ch',
+  'proton.me',
+  'pm.me',
+  // Proton Pass hide-my-email aliases.
+  'passmail.net',
+  'passmail.com',
+  'passinbox.com',
+  'passfwd.com',
+  // SimpleLogin aliases (owned by Proton).
+  'simplelogin.com',
+  'simplelogin.co',
+  'simplelogin.fr',
+  'aleeas.com',
+  'slmails.com',
+  'silomails.com',
+  'slmail.me',
+  '8alias.com',
+  '8shield.net',
+  'dralias.com',
+];
+
 /** Built once per process; the package returns a fresh copy on every call. */
-const DISPOSABLE_DOMAINS: ReadonlySet<string> = disposableEmailBlocklistSet();
+const DISPOSABLE_DOMAINS: ReadonlySet<string> = new Set([
+  ...disposableEmailBlocklistSet(),
+  ...EXTRA_DISPOSABLE_DOMAINS,
+]);
 
 /**
  * The listed domain the address falls under, or null. Checks the domain and each parent suffix
