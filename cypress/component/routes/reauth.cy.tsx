@@ -4,7 +4,7 @@
 // (a Button that lazily loads this route's own ?method=passkey challenge and submits
 // the pre-baked Cypress credential) instead of navigating to the two-step
 // chooser → "Verify with passkey" flow. Mirrors login/method.cy.tsx.
-import Reauth from '@/routes/reauth';
+import Reauth, { shouldRevalidate } from '@/routes/reauth';
 import { ConformAdapter } from '@datum-cloud/datum-ui/form/adapters/conform';
 import { setupI18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
@@ -43,6 +43,9 @@ function mountReauth(opts?: { deferChallenge?: boolean }) {
         id: 'reauth',
         path: '/reauth',
         element: <Reauth />,
+        // Without the route's own rule, the post-submit revalidation re-runs the deferred
+        // loader below on a promise nothing resolves, and the fetcher never settles.
+        shouldRevalidate,
         // Same route serves both the chooser (?method absent) AND the lazily-loaded
         // passkey challenge (?method=passkey) — the ceremony hook fetcher.load()s the
         // latter without navigating away from the former.
