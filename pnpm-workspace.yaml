@@ -9,6 +9,9 @@ minimumReleaseAge: 1440
 # the one-day release delay must not hold them back.
 minimumReleaseAgeExclude:
   - '@datum-cloud/*'
+  # Security release taken before its first day was out: fixes GHSA-mw99-gmf7-9h45
+  # (high), GHSA-fp85-3h2p-83r3 and GHSA-c3fr-c59r-vjqg. Remove at the next bump.
+  - 'hono@4.13.28'
 
 # Reject a version published with weaker provenance than the versions before
 # it, such as a release pushed with a stolen token.
