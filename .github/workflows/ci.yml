@@ -161,8 +161,11 @@ jobs:
         #   GHSA-qwww-vcr4-c8h2 (react-router RSC CSRF) — fixed by the v8.3.0 upgrade.
         # If a NEW transitive advisory appears with no override-compatible fix, add its
         # GHSA id to the scripts/pnpm-audit.sh arguments here as a temporary measure and open a remediation follow-up.
-        # ws 7.5.14 came from an in-range lock update, NO override: cypress's
-        # chrome-remote-interface accepts ws ^7.2.0 (dev-only), fixing GHSA-37g9-w4hg-h9qr (high).
+        # ws 7.5.16 came from an in-range lock update, NO override: cypress's
+        # chrome-remote-interface accepts ws ^7.2.0 (dev-only), fixing GHSA-37g9-w4hg-h9qr (high),
+        # GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr (high).
+        #   glob            15.0.20   @sentry/bundler-plugins declares ^14.0.6, which has no fix; build verified on 15.x
+        #     fixes GHSA-ph72-6qx5-m2gq
         # GHSA-fc5q-39xc-vjpf (picomatch ReDoS) is no longer reported, so its ignore is gone.
         # Append =YYYY-MM-DD to an id to make its ignore lapse on that date; scripts/pnpm-audit.test.sh covers this.
         run: scripts/pnpm-audit.sh
