@@ -9,9 +9,6 @@ minimumReleaseAge: 1440
 # the one-day release delay must not hold them back.
 minimumReleaseAgeExclude:
   - '@datum-cloud/*'
-  # Security release taken before its first day was out: fixes GHSA-mw99-gmf7-9h45
-  # (high), GHSA-fp85-3h2p-83r3 and GHSA-c3fr-c59r-vjqg. Remove at the next bump.
-  - 'hono@4.13.28'
 
 # Reject a version published with weaker provenance than the versions before
 # it, such as a release pushed with a stolen token.
@@ -60,5 +57,6 @@ overrides:
   # it did under npm.
   'madge>typescript': 'catalog:'
   'dependency-tree>typescript': 5.9.3
-  minimatch: 11.0.28
-  glob: 14.0.9
+  minimatch: 11.0.31
+  # Sentry declares ^14.0.6, but no 14.x has the GHSA-ph72-6qx5-m2gq fix.
+  glob: 15.0.20
